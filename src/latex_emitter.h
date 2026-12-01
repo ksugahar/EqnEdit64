@@ -53,6 +53,10 @@ private:
 
     /* Post-processing */
     static std::string postProcess(const std::string& raw);
+
+    /* Set by emitSequence for the node it is about to emit: whether more
+     * nodes follow in the same slot.  Read first thing by big operators. */
+    bool operatorBodyFollowed_ = false;
 };
 
 /* Serialise a tree the LaTeX parser built back to LaTeX.  This is what saves

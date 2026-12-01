@@ -18,6 +18,7 @@ TESTS = (
     "test_edit.py",
     "test_symbols.py",
     "test_operations_fuzz.py",
+    "test_deletion_properties.py",
     "test_tex_fuzz.py",
     "test_layout.py",
     "test_embellishments.py",

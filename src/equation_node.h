@@ -12,7 +12,7 @@ namespace eqnedit {
 
 /* Parser, editor, layout, and emit all recurse over the structural tree.
  * Keep one shared limit so no editing route can create a tree that the parser
- * would truncate when Undo restores its LaTeX snapshot. */
+ * would truncate when a saved document is read back. */
 inline constexpr int kMaxNestingDepth = 200;
 
 /* ============================================================
@@ -28,6 +28,13 @@ using NodePtr  = std::unique_ptr<Node>;
  * use this traversal so a math alphabet reaches nested fractions, scripts,
  * matrices, and decorations consistently. */
 std::vector<NodeList*> node_slots(Node& n);
+
+/* Deep copies with every field, so Undo/Redo restore the exact tree the user
+ * was editing.  Restoring from emitted TeX reparsed some spellings into a
+ * different tree and moved the caret.  A new node field must be copied in
+ * clone_node as well. */
+NodePtr clone_node(const Node& n);
+NodeList clone_list(const NodeList& list);
 
 /* ============================================================
  * Base Node class

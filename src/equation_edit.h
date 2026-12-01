@@ -86,6 +86,11 @@ public:
     bool alignment_tab();     /* &: split the current aligned row */
     bool move_up();
     bool move_down();
+    /* Every caret position from the start of the equation to its end, in
+     * Right-arrow order.  Two equations with the same stops have the same
+     * structure, which is how a save/reopen round trip is checked.  The
+     * caret and selection are left as they were. */
+    std::vector<std::string> caret_stops();
     bool is_multiline() const;
     /* Ordinary matrix editing.  Insertion accepts practical arbitrary sizes
      * (1..99 in each direction); add/remove operates on the row or column
@@ -199,17 +204,28 @@ private:
     int dragAnchorIndex_ = 0;
     bool dragAnchorValid_ = false;
 
+    /* The tree itself, not its TeX: reparsing emitted TeX can build a
+     * different tree (and so a different caret path) than the one edited. */
     struct Snapshot {
-        std::string latex;
+        std::shared_ptr<const LineNode> tree;
         std::string caret;
         std::string action;
     };
+    Snapshot snapshot(const char* action) const;
     std::vector<Snapshot> undo_, redo_;
     std::string lastError_;
 
     NodeList* slot_at(const std::vector<CaretStep>& path) const;
     NodeList& here();
     Node* parent_node(const std::vector<CaretStep>& path) const;
+    /* One raw caret step each; the public moves repeat a step while the
+     * caret stands between a cases brace and its table, which is not a
+     * place a reader can see or type into. */
+    bool move_left_step();
+    bool move_right_step();
+    bool move_out_step();
+    bool prev_slot_step();
+    bool at_cases_brace() const;
     bool locate_pointer(double x_points, double y_points,
                         const SvgStyle& style);
 

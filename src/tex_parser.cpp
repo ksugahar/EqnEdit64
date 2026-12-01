@@ -283,14 +283,17 @@ private:
                 if (p_ == before) ++p_;        /* never spin on bad input */
                 continue;
             }
-            /* A big operator takes the rest of this sequence as its body. */
-            if (a->tag() == Node::kIntegral) {
-                static_cast<IntegralNode&>(*a).body = parse_seq(ctx);
-                out.push_back(std::move(a));
-                break;
-            }
-            if (a->tag() == Node::kBigOp) {
-                static_cast<BigOpNode&>(*a).body = parse_seq(ctx);
+            /* A big operator takes the rest of this sequence as its body,
+             * unless a braced group follows it directly: that group is the
+             * whole body and the sequence goes on after it.  The emitter
+             * braces a body whenever something follows it in the same slot,
+             * so `\sum_{i}^{n}{x_{i}}a` keeps the `a` outside the sum. */
+            if (NodeList* body = operator_body(*a)) {
+                if (take_braced_body(*body)) {
+                    out.push_back(std::move(a));
+                    continue;
+                }
+                *body = parse_seq(ctx);
                 out.push_back(std::move(a));
                 break;
             }
@@ -319,11 +322,30 @@ private:
         return l;
     }
 
+    static NodeList* operator_body(Node& node) {
+        if (node.tag() == Node::kIntegral)
+            return &static_cast<IntegralNode&>(node).body;
+        if (node.tag() == Node::kBigOp)
+            return &static_cast<BigOpNode&>(node).body;
+        return nullptr;
+    }
+
+    /* A braced group directly after a big operator is its whole body. */
+    bool take_braced_body(NodeList& body) {
+        skip_space();
+        if (peek() != '{') return false;
+        body = parse_arg();
+        return true;
+    }
+
     /* An optional [..] argument, e.g. the index of \sqrt. */
     bool parse_optional(NodeList& out) {
         skip_space();
         if (peek() != '[') return false;
         ++p_;
+        /* As in a sequence, an unbraced operator body runs to the end: here,
+         * to the closing bracket. */
+        NodeList* target = &out;
         for (;;) {
             /* emitLim() terminates its control word with a space.  Test the
              * optional delimiter after ignoring that TeX whitespace, or the
@@ -331,8 +353,12 @@ private:
             skip_space();
             if (eof() || peek() == ']') break;
             size_t before = p_;
-            if (NodePtr a = parse_atom_with_scripts()) out.push_back(std::move(a));
-            else if (p_ == before) ++p_;
+            if (NodePtr a = parse_atom_with_scripts()) {
+                NodeList* body = operator_body(*a);
+                const bool open = body && !take_braced_body(*body);
+                target->push_back(std::move(a));
+                if (open) target = body;
+            } else if (p_ == before) ++p_;
         }
         if (peek() == ']') ++p_;
         return true;

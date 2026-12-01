@@ -1063,7 +1063,9 @@ def main() -> int:
     row_container_cases = (
         ("matrix", 2,
          r"\begin{matrix}a&\\b&cd\\ef&gh\end{matrix}"),
-        ("cases", 3,
+        # No caret stop between the cases brace and its table: the same
+        # two Right presses as a plain matrix reach the cell.
+        ("cases", 2,
          r"\begin{cases}a&\\b&cd\\ef&gh\end{cases}"),
     )
     for environment, rights, expected in row_container_cases:

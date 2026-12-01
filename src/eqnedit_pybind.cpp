@@ -126,6 +126,7 @@ PYBIND11_MODULE(eqnedit_core, module) {
         .def("alignment_tab", &eqnedit::Equation::alignment_tab)
         .def("move_up", &eqnedit::Equation::move_up)
         .def("move_down", &eqnedit::Equation::move_down)
+        .def("caret_stops", &eqnedit::Equation::caret_stops)
         .def("is_multiline", &eqnedit::Equation::is_multiline)
         .def("matrix_dimensions", [](const eqnedit::Equation& equation)
                 -> py::object {

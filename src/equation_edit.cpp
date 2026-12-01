@@ -279,6 +279,61 @@ std::unique_ptr<CharNode> make_char(int tf, uint32_t code, char ascii = 0) {
     return c;
 }
 
+/* Primes are separate marks after their base: x''' shows three things.  They
+ * live in one embellishment, so removing that node took all three marks with
+ * one keystroke, and the descent below reached past them into the base and
+ * deleted the x first although it sits before the primes. */
+static bool is_prime_embell(const Node* node) {
+    if (!node || node->tag() != Node::kEmbell) return false;
+    const auto type = static_cast<const EmbellNode*>(node)->embellType;
+    return type == EM_PRIME || type == EM_DPRIME || type == EM_TPRIME;
+}
+
+/* Take one prime off the embellishment at list[at].  The last prime unwraps
+ * the node, splicing its base into the list.  Returns the index just after
+ * what remains of it. */
+static int peel_prime_at(NodeList& list, size_t at) {
+    auto& embell = static_cast<EmbellNode&>(*list[at]);
+    if (embell.embellType == EM_TPRIME) {
+        embell.embellType = EM_DPRIME;
+        return int(at) + 1;
+    }
+    if (embell.embellType == EM_DPRIME) {
+        embell.embellType = EM_PRIME;
+        return int(at) + 1;
+    }
+    NodeList base = std::move(embell.content);
+    list.erase(list.begin() + at);
+    size_t k = at;
+    for (auto& node : base) list.insert(list.begin() + k++, std::move(node));
+    return int(k);
+}
+
+/* `cases` is a brace around a table, but to the reader it is one structure.
+ * Taking the table out of the brace left a lone `\left\{ \right.` that a
+ * second keystroke had to remove. */
+static bool is_cases_table(const Node* node) {
+    return node && node->tag() == Node::kMatrix &&
+           static_cast<const MatrixNode*>(node)->layoutKind ==
+               MatrixNode::kCasesLayout;
+}
+
+static bool is_cases_fence(const Node* node) {
+    if (!node || node->tag() != Node::kFence) return false;
+    const auto& content = static_cast<const FenceNode*>(node)->content;
+    return content.size() == 1 && is_cases_table(content.front().get());
+}
+
+static bool is_empty_cases(const Node* node) {
+    if (!is_cases_fence(node)) return false;
+    const auto& table = static_cast<const MatrixNode&>(
+        *static_cast<const FenceNode*>(node)->content.front());
+    for (const NodePtr& cell : table.elements)
+        if (cell && !static_cast<const LineNode&>(*cell).children.empty())
+            return false;
+    return true;
+}
+
 /* The slot holding the last item a reader can see inside `node`, descending
  * through nested templates.  Backspace uses it so one keystroke removes one
  * visible thing: without the descent, `\sqrt{x^{2}}` lost its x and its 2
@@ -296,7 +351,9 @@ NodeList* deepest_nonempty_slot(Node& node) {
         if (last < 0) return found;
         found = slots[size_t(last)];
         Node* next = found->back().get();
-        if (!next || node_slots(*next).empty()) return found;
+        if (!next || node_slots(*next).empty() || is_prime_embell(next) ||
+            is_empty_cases(next))
+            return found;
         current = next;
     }
 }
@@ -327,7 +384,9 @@ NodeList* deepest_nonempty_path(NodeList& list, int childIndex,
         steps.push_back(CaretStep{child, last});
         found = slots[size_t(last)];
         Node* next = found->back().get();
-        if (!next || node_slots(*next).empty()) return found;
+        if (!next || node_slots(*next).empty() || is_prime_embell(next) ||
+            is_empty_cases(next))
+            return found;
         child = int(found->size()) - 1;
         current = next;
     }
@@ -354,7 +413,8 @@ NodeList* first_nonempty_path(NodeList& list, int childIndex,
         steps.push_back(CaretStep{child, first});
         found = slots[size_t(first)];
         Node* next = found->front().get();
-        if (!next || node_slots(*next).empty()) return found;
+        if (!next || node_slots(*next).empty() || is_empty_cases(next))
+            return found;
         child = 0;
         current = next;
     }
@@ -376,7 +436,8 @@ NodeList* first_nonempty_slot(Node& node) {
         if (first < 0) return found;
         found = slots[size_t(first)];
         Node* next = found->front().get();
-        if (!next || node_slots(*next).empty()) return found;
+        if (!next || node_slots(*next).empty() || is_empty_cases(next))
+            return found;
         current = next;
     }
 }
@@ -518,6 +579,15 @@ void Equation::clamp() {
     NodeList& l = here();
     if (index_ < 0) index_ = 0;
     if (size_t(index_) > l.size()) index_ = int(l.size());
+    /* Stepping out of a cases cell (Delete at the end of an empty cell, or
+     * a click on the brace) must not stop between the brace and its table:
+     * stand before the block at its start, after it otherwise. */
+    while (at_cases_brace()) {
+        const int child = path_.back().child;
+        const bool before = index_ == 0;
+        path_.pop_back();
+        index_ = before ? child : child + 1;
+    }
 }
 
 /* --------------------------------------------------------------- caret */
@@ -1201,7 +1271,50 @@ bool Equation::matrix_remove_column() {
 void Equation::move_home() { index_ = 0; }
 void Equation::move_end()  { index_ = int(here().size()); }
 
+std::vector<std::string> Equation::caret_stops() {
+    const std::vector<CaretStep> savedPath = path_;
+    const int savedIndex = index_;
+    path_.clear();
+    index_ = 0;
+    std::vector<std::string> stops{caret_text()};
+    while (move_right()) stops.push_back(caret_text());
+    path_ = savedPath;
+    index_ = savedIndex;
+    return stops;
+}
+
+bool Equation::at_cases_brace() const {
+    return is_cases_fence(parent_node(path_));
+}
+
+/* Between a cases brace and its table there is nothing to see, but the
+ * caret could stop there and typing put characters inside the brace beside
+ * the table.  Each move takes one more step in its own direction instead. */
+bool Equation::move_left() {
+    bool moved = move_left_step();
+    while (moved && at_cases_brace()) moved = move_left_step();
+    return moved;
+}
+
+bool Equation::move_right() {
+    bool moved = move_right_step();
+    while (moved && at_cases_brace()) moved = move_right_step();
+    return moved;
+}
+
 bool Equation::move_out() {
+    bool moved = move_out_step();
+    while (moved && at_cases_brace()) moved = move_out_step();
+    return moved;
+}
+
+bool Equation::prev_slot() {
+    bool moved = prev_slot_step();
+    while (moved && at_cases_brace()) moved = prev_slot_step();
+    return moved;
+}
+
+bool Equation::move_out_step() {
     if (path_.empty()) return false;
     int child = path_.back().child;
     path_.pop_back();
@@ -1210,7 +1323,7 @@ bool Equation::move_out() {
     return true;
 }
 
-bool Equation::move_left() {
+bool Equation::move_left_step() {
     NodeList& l = here();
     if (index_ > 0) {
         Node* prev = l[index_ - 1].get();
@@ -1238,7 +1351,7 @@ bool Equation::move_left() {
     return true;
 }
 
-bool Equation::move_right() {
+bool Equation::move_right_step() {
     NodeList& l = here();
     if (size_t(index_) < l.size()) {
         Node* next = l[index_].get();
@@ -1283,7 +1396,7 @@ bool Equation::next_slot() {
     }
 }
 
-bool Equation::prev_slot() {
+bool Equation::prev_slot_step() {
     if (path_.empty()) return false;
     CaretStep st = path_.back();
     if (st.slot > 0) {
@@ -1299,15 +1412,24 @@ bool Equation::prev_slot() {
 
 /* ------------------------------------------------------------- history */
 
+static std::unique_ptr<LineNode> clone_line(const LineNode& line) {
+    return std::unique_ptr<LineNode>(
+        static_cast<LineNode*>(clone_node(line).release()));
+}
+
+Equation::Snapshot Equation::snapshot(const char* action) const {
+    return {std::shared_ptr<const LineNode>(clone_line(*root_)), caret_text(),
+            action ? action : "Edit"};
+}
+
 void Equation::checkpoint(const char* action) {
-    undo_.push_back({latex(), caret_text(), action ? action : "Edit"});
+    undo_.push_back(snapshot(action));
     redo_.clear();
     if (undo_.size() > 200) undo_.erase(undo_.begin());
 }
 
 void Equation::restore(const Snapshot& s) {
-    root_ = parse_latex(s.latex);
-    if (!root_) root_ = std::make_unique<LineNode>();
+    root_ = clone_line(*s.tree);
     set_caret_text(s.caret);
     clear_selection();
     end_pointer_selection();
@@ -1328,7 +1450,7 @@ bool Equation::undo() {
     if (undo_.empty()) return false;
     Snapshot s = undo_.back();
     undo_.pop_back();
-    redo_.push_back({latex(), caret_text(), s.action});
+    redo_.push_back(snapshot(s.action.c_str()));
     restore(s);
     return true;
 }
@@ -1337,7 +1459,7 @@ bool Equation::redo() {
     if (redo_.empty()) return false;
     Snapshot s = redo_.back();
     redo_.pop_back();
-    undo_.push_back({latex(), caret_text(), s.action});
+    undo_.push_back(snapshot(s.action.c_str()));
     restore(s);
     return true;
 }
@@ -1973,6 +2095,20 @@ bool Equation::backspace() {
     if (index_ > 0) {
         NodeList& current = here();
         const size_t target = size_t(index_ - 1);
+        if (is_prime_embell(current[target].get())) {
+            checkpoint("Delete");
+            index_ = peel_prime_at(here(), target);
+            refresh_auto_function_word();
+            return true;
+        }
+        if (is_empty_cases(current[target].get())) {
+            checkpoint("Delete");
+            NodeList& cur = here();
+            cur.erase(cur.begin() + target);
+            index_ = int(target);
+            refresh_auto_function_word();
+            return true;
+        }
         if (current[target] && current[target]->tag() == Node::kScript) {
             auto& script = static_cast<ScriptNode&>(*current[target]);
             const bool emptySub = script.hasSub && script.sub.empty();
@@ -2010,9 +2146,13 @@ bool Equation::backspace() {
             std::vector<CaretStep> steps;
             if (NodeList* slot = deepest_nonempty_path(fresh, int(target),
                                                        steps)) {
-                slot->pop_back();
                 for (const CaretStep& step : steps) path_.push_back(step);
-                index_ = int(slot->size());
+                if (is_prime_embell(slot->back().get())) {
+                    index_ = peel_prime_at(*slot, slot->size() - 1);
+                } else {
+                    slot->pop_back();
+                    index_ = int(slot->size());
+                }
             }
             refresh_auto_function_word();
             return true;
@@ -2040,6 +2180,22 @@ bool Equation::backspace() {
 
     checkpoint("Delete");
     parent_list = slot_at(up);
+    if (is_prime_embell((*parent_list)[st.child].get())) {
+        /* From the start of the base the primes are what goes: one at a
+         * time, keeping the caret where it is until the last one unwraps. */
+        const auto type =
+            static_cast<EmbellNode&>(*(*parent_list)[st.child]).embellType;
+        const int after = peel_prime_at(*parent_list, size_t(st.child));
+        if (type == EM_PRIME) {
+            path_ = up;
+            index_ = after;
+        }
+        clamp();
+        refresh_auto_function_word();
+        return true;
+    }
+    const bool casesTable = is_cases_table((*parent_list)[st.child].get()) &&
+                            is_cases_fence(parent_node(up));
     NodePtr owned = std::move((*parent_list)[st.child]);
     parent_list->erase(parent_list->begin() + st.child);
 
@@ -2058,6 +2214,20 @@ bool Equation::backspace() {
      * nothing to its left and did nothing at all: repeating the key stopped
      * partway through instead of peeling the rest of the equation. */
     index_ = at;
+    if (casesTable) {
+        /* The brace goes with its table: lift the cells out of it too. */
+        const CaretStep fenceStep = path_.back();
+        std::vector<CaretStep> outer(path_.begin(), path_.end() - 1);
+        NodeList* outerList = slot_at(outer);
+        NodeList inner = std::move(
+            static_cast<FenceNode&>(*(*outerList)[fenceStep.child]).content);
+        outerList->erase(outerList->begin() + fenceStep.child);
+        int k = fenceStep.child;
+        for (auto& n : inner)
+            outerList->insert(outerList->begin() + k++, std::move(n));
+        path_ = outer;
+        index_ = fenceStep.child + at;
+    }
     clamp();
     refresh_auto_function_word();
     return true;
@@ -2084,6 +2254,21 @@ bool Equation::erase() {
         if (path_.empty()) return false;
         const CaretStep st = path_.back();
         Node* owner = parent_node(path_);
+        if (is_prime_embell(owner)) {
+            /* At the end of the base the next thing ahead is a prime. */
+            const auto type = static_cast<EmbellNode*>(owner)->embellType;
+            checkpoint("Delete");
+            std::vector<CaretStep> up(path_.begin(), path_.end() - 1);
+            NodeList* grand = slot_at(up);
+            const int after = peel_prime_at(*grand, size_t(st.child));
+            if (type == EM_PRIME) {
+                path_ = up;
+                index_ = after;
+            }
+            clamp();
+            refresh_auto_function_word();
+            return true;
+        }
         if (st.slot != 0 || !owner || owner->tag() != Node::kScript) {
             /* Nothing ahead in this slot and no script rule applies.  Step
              * back out to just before the template and let the caller press
@@ -2161,14 +2346,33 @@ bool Equation::erase() {
      * the deletion happened.  Left outside, Delete on x_1^2 emptied the base
      * and then typing put the character in front of the whole script, which
      * emitted a stray empty group. */
+    if (is_empty_cases(l[size_t(index_)].get())) {
+        checkpoint("Delete");
+        NodeList& cur = here();
+        cur.erase(cur.begin() + index_);
+        refresh_auto_function_word();
+        return true;
+    }
+    if (is_prime_embell(l[size_t(index_)].get()) &&
+        static_cast<EmbellNode&>(*l[size_t(index_)]).content.empty()) {
+        /* An empty base: the primes are the first thing ahead. */
+        checkpoint("Delete");
+        peel_prime_at(here(), size_t(index_));
+        refresh_auto_function_word();
+        return true;
+    }
     if (l[size_t(index_)] && first_nonempty_slot(*l[size_t(index_)])) {
         checkpoint("Delete");
         NodeList& fresh = here();
         std::vector<CaretStep> steps;
         if (NodeList* slot = first_nonempty_path(fresh, index_, steps)) {
-            slot->erase(slot->begin());
             for (const CaretStep& step : steps) path_.push_back(step);
             index_ = 0;
+            if (is_prime_embell(slot->front().get()) &&
+                static_cast<EmbellNode&>(*slot->front()).content.empty())
+                peel_prime_at(*slot, 0);
+            else
+                slot->erase(slot->begin());
         }
         refresh_auto_function_word();
         return true;

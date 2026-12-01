@@ -154,6 +154,29 @@ def main() -> int:
                     ["template:nthroot", "caret.next_slot",
                      f"template:{kind}", "text:a"])
 
+    # The same TeX is not enough: `\sum_{i=0}^{n} x_{i}a` read back put the
+    # `a` inside the sum, so a reopened document had another structure.  A
+    # big operator's body must come back as it was, whatever follows it.
+    for op in ("sum", "prod", "bigcup", "int", "iint", "oint"):
+        for body, follow in (("", ""), ("x", ""), ("", "a"), ("x", "a"),
+                             (r"\frac{1}{2}", "+b")):
+            live = Equation()
+            live.insert_template(op)
+            for _ in range(2):
+                live.next_slot()
+            if body:
+                live.insert_latex(body)
+            live.move_out()
+            if follow:
+                live.insert_latex(follow)
+            reopened = Equation()
+            reopened.load_latex(live.latex())
+            if reopened.caret_stops() != live.caret_stops():
+                print(f"FAIL  reopening {op} with body {body!r} followed by "
+                      f"{follow!r} changed its structure: {live.latex()!r}")
+                return 1
+            check_state(live, -3, 0, [f"template:{op}", body, follow])
+
     seeds = 100
     steps = 250
     operations = 0

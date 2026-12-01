@@ -360,6 +360,11 @@ void LaTeXEmitter::emitSequence(const NodeList& nodes, size_t first,
         flushText();
         flushFunc();
         flushAlphabet();
+        /* A big operator's body is the rest of its sequence when read back,
+         * so tell it whether anything follows in this slot. */
+        operatorBodyFollowed_ = false;
+        for (size_t j = i + 1; j < last && !operatorBodyFollowed_; ++j)
+            operatorBodyFollowed_ = nodes[j] != nullptr;
         emitNode(child.get(), out);
     }
     flushText();
@@ -751,7 +756,20 @@ void LaTeXEmitter::emitScript(const ScriptNode& script, std::string& out) {
     }
 }
 
+/* Without braces the parser gives a big operator the rest of its sequence
+ * as body.  Brace the body when anything follows it in the same slot, or
+ * when it starts with a group the braces would otherwise be taken for. */
+static void append_operator_body(const std::string& body, bool followed,
+                                 std::string& out) {
+    if (followed || (!body.empty() && body.front() == '{')) {
+        out += "{"; out += body; out += "}";
+    } else {
+        out += body;
+    }
+}
+
 void LaTeXEmitter::emitIntegral(const IntegralNode& integ, std::string& out) {
+    const bool followed = operatorBodyFollowed_;
     /* Symbol name based on selector */
     const char* sym = "\\int ";
     if (integ.selector == tmDINT) sym = "\\iint ";
@@ -773,12 +791,11 @@ void LaTeXEmitter::emitIntegral(const IntegralNode& integ, std::string& out) {
         }
     }
 
-    /* Body */
-    std::string body = emitNodes(integ.body);
-    out += body;
+    append_operator_body(emitNodes(integ.body), followed, out);
 }
 
 void LaTeXEmitter::emitBigOp(const BigOpNode& bigop, std::string& out) {
+    const bool followed = operatorBodyFollowed_;
     const char* sym = "\\sum ";
     int sel = bigop.selector;
     if (sel == tmSUM || sel == tmISUM) sym = "\\sum ";
@@ -801,8 +818,7 @@ void LaTeXEmitter::emitBigOp(const BigOpNode& bigop, std::string& out) {
         out += " ";
     }
 
-    std::string body = emitNodes(bigop.body);
-    out += body;
+    append_operator_body(emitNodes(bigop.body), followed, out);
 }
 
 void LaTeXEmitter::emitDecoration(const DecorationNode& deco, std::string& out) {
