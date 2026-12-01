@@ -25,7 +25,7 @@ def make_wheel(folder, abi, change=None):
     members = {**fixed, extension: b"synthetic native extension", "eqnedit64/EqnEdit64.exe": EXE,
                **{"eqnedit64/web/" + n: v for n, v in WEB.items()},
                info + "METADATA": meta,
-               info + "WHEEL": f"Wheel-Version: 1.0\nGenerator: scikit-build-core 1.1.1\nRoot-Is-Purelib: false\nTag: {abi}-{abi}-win_amd64\n".encode()}
+               info + "WHEEL": f"Wheel-Version: 1.0\nGenerator: scikit-build-core 1.1.2\nRoot-Is-Purelib: false\nTag: {abi}-{abi}-win_amd64\n".encode()}
     if change:
         change(members)
     rows = []

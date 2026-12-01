@@ -19,6 +19,14 @@ WEB = ("equation-editor.js", "equation-editor.fragment.html")
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def expected_generator():
+    requires = tomllib.loads((ROOT / "python/pyproject.toml").read_text("utf-8"))["build-system"]["requires"]
+    pins = [r.split("==", 1)[1].strip() for r in requires if r.startswith("scikit-build-core==")]
+    if len(pins) != 1:
+        raise ValueError("python/pyproject.toml must pin scikit-build-core exactly once")
+    return f"scikit-build-core {pins[0]}"
+
+
 def expected_metadata(version):
     project = tomllib.loads((ROOT / "python/pyproject.toml").read_text("utf-8"))["project"]
     licenses = sorted({p.relative_to(ROOT / "python").as_posix()
@@ -97,7 +105,7 @@ def verify(wheels, executable, version, web, python_versions=VERSIONS):
             if len(matches) != 1 or matches[0] in seen:
                 raise ValueError("Wheel ABI tags are missing, duplicate or unexpected")
             abi = matches[0]
-            wheel_fields = {"Wheel-Version": ["1.0"], "Generator": ["scikit-build-core 1.1.1"],
+            wheel_fields = {"Wheel-Version": ["1.0"], "Generator": [expected_generator()],
                             "Root-Is-Purelib": ["false"], "Tag": [f"{abi}-{abi}-win_amd64"]}
             if set(wheel_meta.keys()) != set(wheel_fields) or any(wheel_meta.get_all(k) != v for k, v in wheel_fields.items()) or wheel_meta.get_payload().strip():
                 raise ValueError("Wheel WHEEL fields differ from the native wheel contract")
