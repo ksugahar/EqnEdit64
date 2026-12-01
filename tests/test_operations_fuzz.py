@@ -58,6 +58,14 @@ def check_state(eq: "Equation", seed: int, step: int, trail: list[str]) -> None:
             f"normalization did not reach a fixed point at seed={seed} step={step}\n"
             f"trail={trail[-12:]}\nfirst={normalized!r}\nsecond={normalized_twice!r}"
         )
+    # The same TeX is not enough: a reopened document must have the same
+    # structure, seen as the caret stops the user can reach.
+    if first.caret_stops() != eq.caret_stops():
+        raise AssertionError(
+            f"save and reopen changed the structure at seed={seed} step={step}\n"
+            f"trail={trail[-12:]}\neditor={tex!r}\n"
+            f"live={eq.caret_stops()!r}\nreopened={first.caret_stops()!r}"
+        )
     width, height, baseline = eq.metrics()
     if not all(math.isfinite(v) for v in (width, height, baseline)):
         raise AssertionError(f"non-finite metrics at seed={seed} step={step}: {tex!r}")
@@ -176,6 +184,24 @@ def main() -> int:
                       f"{follow!r} changed its structure: {live.latex()!r}")
                 return 1
             check_state(live, -3, 0, [f"template:{op}", body, follow])
+
+    # Every template, empty or filled, alone or followed by text, and after
+    # Enter in a line container: saved and reopened it keeps its structure.
+    for kind in Equation.templates():
+        for fill in ("", "a"):
+            for follow in ("", "z"):
+                live = Equation()
+                if not live.insert_template(kind):
+                    continue
+                if fill:
+                    live.insert_text(fill)
+                if follow:
+                    live.move_out()
+                    live.insert_text(follow)
+                check_state(live, -4, 0, [f"template:{kind}", fill, follow])
+                live.command("edit.new_line")
+                check_state(live, -4, 1,
+                            [f"template:{kind}", fill, follow, "edit.new_line"])
 
     seeds = 100
     steps = 250

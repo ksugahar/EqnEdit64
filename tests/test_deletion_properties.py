@@ -69,12 +69,19 @@ def visible(tex: str) -> tuple[list[str], dict[str, int]]:
     def shell(kind: str) -> None:
         shells[kind] = shells.get(kind, 0) + 1
 
+    depth = 0
+    # Brace depths at which a \sqrt[ index is open.  TeX ends the index at
+    # the first `]` outside braces; that bracket and its `[` are the slot's
+    # delimiters, not characters in the equation.
+    index_open: list[int] = []
     i = 0
     while i < len(tokens):
         tok = tokens[i]
         nxt = tokens[i + 1] if i + 1 < len(tokens) else ""
         if tok in "{}":
-            pass
+            depth += 1 if tok == "{" else -1
+        elif tok == "]" and index_open and index_open[-1] == depth:
+            index_open.pop()
         elif tok == "^" or tok == "_":
             shell("script")
         elif tok in ("&", "\\\\"):
@@ -107,6 +114,9 @@ def visible(tex: str) -> tuple[list[str], dict[str, int]]:
                 leaves.append("@" + name)
             elif name in TEMPLATES:
                 shell("template:" + name)
+                if name == "sqrt" and nxt == "[":
+                    index_open.append(depth)
+                    i += 1
             else:
                 leaves.append(tok)
         else:

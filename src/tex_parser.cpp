@@ -361,10 +361,29 @@ private:
             } else if (p_ == before) ++p_;
         }
         if (peek() == ']') ++p_;
+        /* The emitter braces an index that contains ']'; those braces
+         * delimit the slot, they are not a group inside it. */
+        if (out.size() == 1 && out[0] && out[0]->tag() == Node::kLine) {
+            NodeList inner = std::move(static_cast<LineNode&>(*out[0]).children);
+            out = std::move(inner);
+        }
         return true;
     }
 
     /* ---- atoms ---------------------------------------------------------- */
+
+    /* The emitter braces a script base that is not one atom ({}_{x},
+     * {ab}_{x}); those braces delimit the base slot, they are not a group
+     * inside it.  Keeping the LineNode would add a caret level the editor
+     * never had, so a saved document would reopen with another structure. */
+    static void set_script_base(ScriptNode& sc, NodePtr base) {
+        if (base->tag() == Node::kLine) {
+            for (auto& n : static_cast<LineNode&>(*base).children)
+                if (n) sc.base.push_back(std::move(n));
+            return;
+        }
+        sc.base.push_back(std::move(base));
+    }
 
     NodePtr parse_atom_with_scripts() {
         NodePtr base = parse_atom();
@@ -395,7 +414,7 @@ private:
                                   (base->tag() == Node::kLine || base->tag() == Node::kGroup) && peek() == '\'';
         if (groupedPrime) {
             sc = std::make_unique<ScriptNode>();
-            sc->base.push_back(std::move(base));
+            set_script_base(*sc, std::move(base));
             sc->hasSup = true;
             while (peek() == '\'') {
                 ++p_;
@@ -410,7 +429,7 @@ private:
             ++p_;
             if (!sc) {
                 sc = std::make_unique<ScriptNode>();
-                sc->base.push_back(std::move(base));
+                set_script_base(*sc, std::move(base));
             }
             if (c == '_') { sc->sub = parse_arg(); sc->hasSub = true; }
             else {
@@ -420,8 +439,57 @@ private:
                 sc->hasSup = true;
             }
         }
-        if (sc) return sc;
-        return base;
+        if (!sc) return base;
+        if (NodePtr frac = slashed_fraction(*sc)) return frac;
+        if (NodePtr primed = prime_embellishment(*sc)) return primed;
+        return sc;
+    }
+
+    static bool is_char(const NodePtr& n, uint32_t code) {
+        return n && n->tag() == Node::kChar &&
+               static_cast<const CharNode&>(*n).charCode == code;
+    }
+
+    /* The emitter writes a prime decoration as base^{\prime...}.  Read
+     * exactly that shape back as the decoration, so the caret keeps the one
+     * slot it had instead of gaining a superscript slot. */
+    static NodePtr prime_embellishment(ScriptNode& sc) {
+        if (sc.hasSub || !sc.hasSup || sc.sup.empty() || sc.sup.size() > 3)
+            return nullptr;
+        for (const auto& n : sc.sup)
+            if (!is_char(n, 0x2032)) return nullptr;
+        auto e = std::make_unique<EmbellNode>();
+        e->embellType = sc.sup.size() == 1 ? EM_PRIME
+                      : sc.sup.size() == 2 ? EM_DPRIME : EM_TPRIME;
+        e->content = std::move(sc.base);
+        return e;
+    }
+
+    /* A slashed fraction is written {}^{n}/{}_{d}.  Without this it came
+     * back as three siblings: two empty-base scripts around a slash. */
+    NodePtr slashed_fraction(ScriptNode& numer) {
+        if (!numer.base.empty() || numer.hasSub || !numer.hasSup) return nullptr;
+        const size_t start = p_;
+        skip_space();
+        if (peek() == '/') {
+            ++p_;
+            skip_space();
+            if (peek() == '{') {
+                NodePtr d = parse_atom_with_scripts();
+                if (d && d->tag() == Node::kScript) {
+                    auto& den = static_cast<ScriptNode&>(*d);
+                    if (den.base.empty() && den.hasSub && !den.hasSup) {
+                        auto f = std::make_unique<FracNode>();
+                        f->slashed = true;
+                        f->numer = std::move(numer.sup);
+                        f->denom = std::move(den.sub);
+                        return f;
+                    }
+                }
+            }
+        }
+        p_ = start;
+        return nullptr;
     }
 
     /* Limits on a big operator go in its own slots.  Sums stack their limits
@@ -709,6 +777,15 @@ private:
             o->under = (cmd == "\\underset");
             o->over = parse_arg();
             o->base = parse_arg();
+            /* The frown and smile decorations are written as an \overset
+             * of that one symbol; read them back as the decoration. */
+            if (!o->under && o->over.size() == 1 &&
+                (is_char(o->over[0], 0x2322) || is_char(o->over[0], 0x2323))) {
+                auto e = std::make_unique<EmbellNode>();
+                e->embellType = is_char(o->over[0], 0x2322) ? EM_FROWN : EM_SMILE;
+                e->content = std::move(o->base);
+                return e;
+            }
             return o;
         }
 
@@ -1034,7 +1111,13 @@ private:
                 break;
             }
 
-            rows.back().push_back(parse_seq(kCell));
+            NodeList cell = parse_seq(kCell);
+            /* The emitter writes {} for an empty final row so TeX keeps the
+             * row; it marks the row, it is not a group inside the cell. */
+            if (cell.size() == 1 && cell[0] && cell[0]->tag() == Node::kLine &&
+                static_cast<LineNode&>(*cell[0]).children.empty())
+                cell.clear();
+            rows.back().push_back(std::move(cell));
             cellExpectedAfterAmpersand = false;
 
             skip_space();

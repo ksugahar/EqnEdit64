@@ -552,6 +552,7 @@ EqnEdit64拡張として、`curl`, `div`, `grad`, `rot`, `tr`, `diag`, `Res`,
 | AUT-38 | 共通祖先へ繰り上げた同一範囲を、TeX取得、削除、Backspace、Delete、文字・TeX・記号置換、テンプレート包み込み、入れ子を含む書体変更が消費し、Undo／Redoが操作前後を復元する | `test_edit.py` |
 | AUT-39 | キャンバスとTeXソースの両方でEnterがキャレット位置の前後を同じ数式行へ分け、選択中は選択範囲を区切りへ置換する。通常式は`aligned`、行列・`cases`セルは最内表へ行を追加し、右側セルと現在列を保つ。トップレベルへ直接入力した`a\\b`も2行として受理する。既存`aligned`外側では二重化せず、ソースの開始トークン内と入れ子構造内では安全な行境界へ丸める。行頭Backspaceと行末Deleteは同じ隣接行を結合し、関数書体・列・内容・キャレットを保ち、1行へ戻れば不要な1列`aligned`を外す。1行の`&`は両キーで削除でき、複数行の列境界移動は未保存扱いにしない。Undo/Redoは内容とキャレットを往復する。ソース側の新行キャレットは環境内に残り、空の末尾入力待ち行は`{}`を持つ行として保存・再読込後も保持し、新規保存では外側に`equation`が付く。長いソースは横スクロールなしでsoft wrapする | `test_edit.py` / `--ui-interaction-test` / `test_tex_document.exe` |
 | AUT-40 | fuzzで到達した全状態でBackspaceとDeleteを1回押し、見える項目は高々1個だけ消え残りの順序を保つ、項目を消すとき構造を巻き込まない、消した文字を打ち直すと元のTeX（Backspaceではキャレットも）に戻る、UndoとRedoが前後のTeXとキャレットを復元する、何も消さないキーはUndo段を積まない。総和・積分の本体の後ろに続く項は保存・再読込後も本体の外に残る | `test_deletion_properties.py` / `test_operations_fuzz.py` |
+| AUT-41 | 全テンプレート（空・入力済み・後続あり・Enter後）とfuzzで到達した状態を保存して再読込すると、キャレットの止まる位置の列が編集中と一致する。斜め分数、プライム、弧（frown/smile）、空の指数を持つn乗根、空の最終行、空または複数項の添字の土台が同じ構造で戻る | `test_operations_fuzz.py` |
 
 自動GUI試験は `SendInput`、マウス移動、前面ウィンドウ切替を使わない。
 非表示子ウィンドウへの同期Win32メッセージ、PowerPoint COM、IrfanView CLIだけを使う。

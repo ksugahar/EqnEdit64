@@ -670,7 +670,9 @@ void LaTeXEmitter::emitFrac(const FracNode& frac, std::string& out) {
 void LaTeXEmitter::emitSqrt(const SqrtNode& sq, std::string& out) {
     std::string content = emitNodes(sq.content);
     std::string idx = sq.hasIndex ? emitNodes(sq.index) : std::string();
-    if (!idx.empty()) {
+    /* An nth root keeps its index slot even while it is empty: \sqrt[]{x}
+     * reopens as the same template, \sqrt{x} as a square root. */
+    if (sq.hasIndex) {
         out += "\\sqrt[";
         /* TeX ends an optional argument at the first unbraced ']', so an
          * index containing one has to be wrapped.  Without this, the root
