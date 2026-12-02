@@ -9,7 +9,7 @@ backend-path = ["build_backend"]
 
 [project]
 name = "EqnEdit64"
-version = "3.1.8"
+version = "3.1.9"
 description = "TeX equation tools with a signed standalone Windows EXE and Office clipboard support"
 readme = "README.md"
 requires-python = ">=3.10"
