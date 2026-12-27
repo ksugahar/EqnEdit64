@@ -13,6 +13,7 @@
 - Grouped sums and integrals keep their own bodies when the braces around them are not saved.
 - Enter and Tab are refused when the added rows would nest an equation too deeply to be opened again.
 - Enter beside a multi-line equation and Tab in its last column respect the limit of 99 rows and 99 columns.
+- In PowerPoint, what follows a scripted sum or integral sign in braces, as in `{\sum}^2x`, stays outside the operator, as in the Web edition.
 - Office output keeps a smile above its base and the slash of a slash fraction.
 - Selecting inside `cases` by Ctrl-click or by dragging across cells takes the brace with the table.
 

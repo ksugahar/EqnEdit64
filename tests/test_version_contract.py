@@ -32,10 +32,10 @@ def test_native_corpus_contract_is_complete():
     corpus = json.loads((ROOT / "tests/office_bit_corpus.json").read_text("utf-8"))
     regressions = json.loads((ROOT / "tests/office_315_contract.json").read_text("utf-8"))["fixtures"]
     combined = corpus + [dict(item, id="315-" + item["id"]) for item in regressions]
-    assert len({item["id"] for item in combined}) == len(combined) == 79
+    assert len({item["id"] for item in combined}) == len(combined) == 83
     rejected = {item["id"] for item in combined if item.get("coverage") == "excluded"}
     assert rejected == {"boxed", "cancel", "binom"}
-    assert len(combined) - len(rejected) == 76
+    assert len(combined) - len(rejected) == 80
 
 
 def _draft_module():

@@ -414,6 +414,26 @@
     "tex": "\\begin{aligned}x&\\le 1\\\\y&\\leq 2\\end{aligned}"
   },
   {
+    "id": "operator-sign-superscript",
+    "tex": "\\mathord{\\sum}^2x",
+    "nary_count": 0
+  },
+  {
+    "id": "grouped-sum-scripts",
+    "tex": "{\\sum}_i^2x+y",
+    "nary_count": 0
+  },
+  {
+    "id": "grouped-integral-subscript",
+    "tex": "\\left({\\int}_ax\\right)",
+    "nary_count": 0
+  },
+  {
+    "id": "sum-superscript",
+    "tex": "\\sum^2x",
+    "nary_count": 1
+  },
+  {
     "id": "relation-alias-text-literal",
     "tex": "\\text{le ge ne left leqword}"
   }

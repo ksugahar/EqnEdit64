@@ -66,5 +66,18 @@ int main() {
     require(latex_to_powerpoint_math("\\sum{x}^2").find("<m:sSup>") !=
                 std::string::npos,
             "a scripted operator body lost its exponent");
+    /* A sign in braces is a base like any other; the operator itself takes
+     * what follows as its body. */
+    for (const std::string tex : {"\\mathord{\\sum}^2x", "{\\sum}^2x",
+                                  "{\\int}_ax", "\\overline{\\sum}x",
+                                  "\\left({\\int}_a^bx\\right)"})
+        require(latex_to_powerpoint_math(tex).find("<m:nary>") ==
+                    std::string::npos,
+                "a braced operator sign swallowed the term after it");
+    for (const std::string tex : {"\\sum^2x", "\\int_ax", "\\sum_i^nx",
+                                  "\\textcolor{red}{\\int_a^bx}"})
+        require(latex_to_powerpoint_math(tex).find("<m:nary>") !=
+                    std::string::npos,
+                "an operator with limits lost its body");
     std::cout << "PASS: fixed delimiter commands, TeX fixed points, styled fences and canonical math text\n";
 }

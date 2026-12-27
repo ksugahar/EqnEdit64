@@ -368,8 +368,10 @@ bool scripted(const Xml &n) {
   return n.name == "msub" || n.name == "msup" || n.name == "msubsup" ||
          n.name == "munder" || n.name == "mover" || n.name == "munderover";
 }
-bool large(const Xml &n) {
-  const auto &x = unwrapped(n);
+// Only an operator that carries its own limits takes what follows as its body.
+// A base in braces, {\sum}^2 x or \mathord{\sum}^2 x, arrives as an mrow and is
+// an ordinary scripted base; the Web edition draws the same line.
+bool large(const Xml &x) {
   return x.name == "mo" &&
          std::string("∑∏∐⋃⋂∫∬∭∮∯∰").find(x.text) != std::string::npos &&
          !x.text.empty();
