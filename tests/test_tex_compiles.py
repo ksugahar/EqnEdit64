@@ -57,6 +57,12 @@ def saved(source):
     return equation.latex()
 
 
+def typed(text, style):
+    equation = E.Equation()
+    equation.insert_styled_text(text, style)
+    return equation.latex()
+
+
 def pieces():
     out = [("symbol %s" % s, s) for s in E.symbol_commands()]
     out.extend([
@@ -67,6 +73,13 @@ def pieces():
         ("styled caret and tilde",
          saved(r"\mathbf{\textasciicircum\textasciitilde}"
                r"\mathrm{\textasciicircum}")),
+        *(("%s styled %s" % (style, ascii(sign)), typed(sign, style))
+          for style in ("vector", "roman", "italic", "function")
+          for sign in ("x^~\\y", "\u00b1\u00d7\u00f7\u00ac", "\u00e9\u00fc\u00e7",
+                       "\u211d\u2102")),
+        *(("%s styled %s" % (style, ascii(sign)), typed(sign, style))
+          for style in ("vector", "roman", "italic")
+          for sign in ("\u222b\u2211\u220f",)),
         ("alphabet mathsf", r"\mathsf{x}"),
         ("alphabet mathtt", r"\mathtt{x}"),
         ("alphabet mathcal", r"\mathcal{X}"),
@@ -124,8 +137,8 @@ def undefined(items, packages, workdir):
             missing = re.search(r"Command (\\[A-Za-z]+) not provided", message)
             bad.setdefault(label, missing.group(1) if missing else message)
             continue
-        token = re.findall(r"(\\[A-Za-z]+)\s*$", match.group(2).strip())
-        bad[label] = token[-1] if token else "?"
+        token = re.findall(r"(\\[A-Za-z]+)[ ]*$", match.group(2), re.M)
+        bad[label] = token[0] if token else "?"
     if run.returncode and not bad:
         bad["the whole document"] = "pdflatex stopped, see " + log
     return bad

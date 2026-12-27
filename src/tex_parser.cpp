@@ -868,6 +868,8 @@ private:
         if (cmd == "\\textasciicircum") return make_char(TF_TEXT, '^', '^');
         if (cmd == "\\textasciitilde") return make_char(TF_TEXT, '~', '~');
         if (cmd == "\\operatorname") return styled_group(TF_FUNCTION);
+        if (cmd == "\\mathord")
+            if (NodePtr sign = operator_sign()) return sign;
         if (cmd == "\\mathbf")
             return styled_group(TF_VECTOR);
         if (cmd == "\\bm" || cmd == "\\boldsymbol")
@@ -984,8 +986,9 @@ private:
             }
         } else {
             inner = parse_arg();
-            for (auto& n : inner) unwrap_text_sign(n);
         }
+        if (typeface != TF_TEXT)
+            for (auto& n : inner) unwrap_text_sign(n);
         retype(inner, typeface);
         auto line = std::make_unique<LineNode>();
         line->children = std::move(inner);
@@ -996,26 +999,76 @@ private:
      * an empty group that would split the text around it.  Only a group that
      * stands there on its own is dropped; the empty base of a script is not. */
     static void drop_sign_terminators(NodeList& list) {
-        for (size_t i = 1; i < list.size(); ++i) {
-            if (!(is_char(list[i - 1], '\\') || is_char(list[i - 1], '^') ||
-                  is_char(list[i - 1], '~')) ||
-                !list[i] || list[i]->tag() != Node::kLine ||
-                !static_cast<LineNode&>(*list[i]).children.empty())
+        size_t kept = 0;
+        for (size_t i = 0; i < list.size(); ++i) {
+            const bool afterSign = kept > 0 &&
+                (is_char(list[kept - 1], '\\') ||
+                 is_char(list[kept - 1], '^') || is_char(list[kept - 1], '~'));
+            if (afterSign && list[i] && list[i]->tag() == Node::kLine &&
+                static_cast<LineNode&>(*list[i]).children.empty())
                 continue;
-            list.erase(list.begin() + i--);
+            if (kept != i) list[kept] = std::move(list[i]);
+            ++kept;
         }
+        list.resize(kept);
     }
 
-    /* \text{\textasciicircum} inside a math alphabet is how a styled ^ is
-     * spelled; the \text is no group the author made. */
+    /* \text{\textasciicircum} or \text{\'e} inside a math alphabet or a
+     * function name is how that one styled character is spelled; the \text is
+     * no group the author made. */
     static void unwrap_text_sign(NodePtr& n) {
         if (!n || n->tag() != Node::kLine) return;
         NodeList& inner = static_cast<LineNode&>(*n).children;
-        if (inner.size() != 1 ||
-            !(is_char(inner[0], '^') || is_char(inner[0], '~')))
+        if (inner.size() != 1 || !inner[0] || inner[0]->tag() != Node::kChar)
             return;
+        const auto& ch = static_cast<const CharNode&>(*inner[0]);
+        const bool spelled = ch.typeface == TF_MATH_DOUBLE
+            ? double_struck_code(ch.charCode) != 0
+            : ch.typeface == TF_TEXT &&
+              (ch.charCode == '^' || ch.charCode == '~' ||
+               ch.charCode == '\\' ||
+               (ch.charCode >= 0xA1 && ch.charCode < 0x250));
+        if (!spelled || !ch.embells.empty()) return;
         NodePtr sign = std::move(inner[0]);
         n = std::move(sign);
+    }
+
+    /* \mathbf{\mathbb{R}} is the double-struck R, in TeX as in the editor,
+     * which saves its styled sign that way. */
+    static uint32_t double_struck_code(uint32_t letter) {
+        switch (letter) {
+        case 'C': return 0x2102;
+        case 'H': return 0x210D;
+        case 'N': return 0x2115;
+        case 'P': return 0x2119;
+        case 'Q': return 0x211A;
+        case 'R': return 0x211D;
+        case 'Z': return 0x2124;
+        default: return 0;
+        }
+    }
+
+    /* \mathord{\int} is the sign by itself, without limits or a body. */
+    NodePtr operator_sign() {
+        const size_t start = p_;
+        skip_space();
+        if (peek() == '{') {
+            ++p_;
+            skip_space();
+            if (peek() == '\\') {
+                const std::string name = read_command();
+                skip_space();
+                const uint32_t code = operator_code(name);
+                if (code && peek() == '}') {
+                    ++p_;
+                    auto ch = make_char(TF_SYMBOL, code);
+                    ch->latex = "\\mathord{" + name + "}";
+                    return ch;
+                }
+            }
+        }
+        p_ = start;
+        return nullptr;
     }
 
     static void retype(NodeList& list, int typeface) {
@@ -1025,6 +1078,10 @@ private:
                 auto& ch = static_cast<CharNode&>(*n);
                 /* Explicit TeX spaces retain their width/non-breaking
                  * semantics and split the surrounding text run. */
+                if (ch.typeface == TF_MATH_DOUBLE && typeface != TF_TEXT &&
+                    typeface != TF_MATH_DOUBLE &&
+                    double_struck_code(ch.charCode))
+                    ch.charCode = double_struck_code(ch.charCode);
                 if (ch.typeface != TF_SPACE) ch.typeface = typeface;
                 ch.automaticFunction = false;
             } else {

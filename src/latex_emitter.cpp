@@ -220,6 +220,26 @@ static void append_text_char(std::string& out, uint32_t cp) {
     }
 }
 
+/* Accented Latin letters and Latin-1 signs: text fonts have them, the math
+ * fonts do not. */
+static bool is_text_letter(uint32_t cp) { return cp >= 0xA1 && cp < 0x250; }
+
+/* \operatorname is math to TeX, where text-only commands and accented letters
+ * are errors, but its letters are kept as in text. */
+static void append_function_char(std::string& out, uint32_t cp) {
+    switch (cp) {
+    case '\\': out += "\\text{\\textbackslash}"; return;
+    case '^':  out += "\\text{\\textasciicircum}"; return;
+    case '~':  out += "\\text{\\textasciitilde}"; return;
+    default: break;
+    }
+    const char* symbol = cp <= 0xFFFF
+        ? map_lookup(UNICODE_MAP, UNICODE_MAP_N, uint16_t(cp)) : nullptr;
+    if (symbol && !std::strncmp(symbol, "\\mathbb", 7)) out += symbol;
+    else if (is_text_letter(cp)) out += "\\text{" + utf8_of(cp) + "}";
+    else append_text_char(out, cp);
+}
+
 /* A math alphabet changes glyph style, not parsing mode.  Keep operators and
  * TeX symbol names mathematical inside \mathrm/\mathit; append_text_char()
  * is deliberately different because \text treats the same bytes as prose. */
@@ -242,10 +262,24 @@ static void append_math_char(std::string& out, uint32_t cp) {
         }
         return;
     }
+    /* An operator as a plain character: \int alone would be read, and set
+     * by TeX, as the operator with its limits and body. */
+    if (const char* op = operator_command(cp)) {
+        out += "\\mathord{"; out += op; out += '}';
+        return;
+    }
+    switch (cp) {       /* math fonts have no glyph for the raw character */
+    case 0x00B1: out += "\\pm "; return;
+    case 0x00D7: out += "\\times "; return;
+    case 0x00F7: out += "\\div "; return;
+    case 0x00AC: out += "\\neg "; return;
+    default: break;
+    }
     const char* symbol = cp <= 0xFFFF
         ? map_lookup(UNICODE_MAP, UNICODE_MAP_N, uint16_t(cp)) : nullptr;
     if (!symbol) {
-        out += utf8_of(cp);
+        if (is_text_letter(cp)) out += "\\text{" + utf8_of(cp) + "}";
+        else out += utf8_of(cp);
         return;
     }
     /* Symbol-table entries include inter-atom spaces for the top-level
@@ -425,7 +459,7 @@ void LaTeXEmitter::emitSequence(const NodeList& list, size_t first,
             if (ch->typeface == TF_FUNCTION) {
                 flushText();
                 flushAlphabet();
-                append_text_char(funcBuf, ch->charCode);
+                append_function_char(funcBuf, ch->charCode);
                 continue;
             }
             if (math_alphabet_command(ch->typeface) && ch->embells.empty()) {
@@ -629,7 +663,7 @@ void LaTeXEmitter::emitChar(const CharNode& ch, std::string& out) {
     }
     /* Function */
     else if (tf == TF_FUNCTION) {
-        append_text_char(out, code);
+        append_function_char(out, code);
     }
     /* Text */
     else if (tf == TF_TEXT) {

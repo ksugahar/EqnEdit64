@@ -35,6 +35,11 @@ using NodePtr  = std::unique_ptr<Node>;
  * matrices, and decorations consistently. */
 std::vector<NodeList*> node_slots(Node& n);
 
+/* The large operators that also exist as plain characters: command to code
+ * point and back; 0 or nullptr for anything else. */
+uint32_t operator_code(const std::string& command);
+const char* operator_command(uint32_t code);
+
 /* Structural levels below a list or a node. */
 int list_nesting(NodeList& list);
 int node_nesting(Node& node);

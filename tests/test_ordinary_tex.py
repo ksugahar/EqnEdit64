@@ -320,6 +320,37 @@ def main() -> int:
                    f"meaning of saved {source!r}")
     expect(">b<" in tex_to_mathml(r"\text{\textasciitilde{b}}"), True,
            "a group with content after a text sign")
+    # What a style cannot change in TeX is still the same character after
+    # saving, in a spelling that TeX accepts.
+    shown = {"\u00b1": r"\pm", "\u00d7": r"\times", "\u00f7": r"\div",
+             "\u00ac": r"\neg", "\u00e9": "\\text{\u00e9}",
+             "\u222b": r"\mathord{\int}", "\u2211": r"\mathord{\sum}",
+             "\u220f": r"\mathord{\prod}", "\u211d": r"\mathbb{R}",
+             "\u2102": r"\mathbb{C}", "^": r"\text{\textasciicircum}",
+             "~": r"\text{\textasciitilde}"}
+    glyphs = lambda e: re.findall(r">([^<>\s]+)<", e.svg())
+    for style, command in (("vector", "mathbf"), ("roman", "mathrm"),
+                           ("italic", "mathit"), ("function", "operatorname")):
+        for sign, spelling in shown.items():
+            for text in (sign, "x" + sign + "y", sign + sign, sign + "'"):
+                typed = Equation()
+                typed.insert_styled_text(text, style)
+                saved = typed.latex()
+                again = load(saved)
+                name = f"{style} {text!r} saved as {saved!r}"
+                expect(again.latex(), saved, "second save of " + name)
+                expect(glyphs(again), glyphs(typed), "glyphs of " + name)
+                if text == sign and (style != "function" or
+                                     spelling.startswith((r"\text{", r"\mathbb"))):
+                    expect(compact(saved), "\\%s{%s}" % (command, spelling),
+                           "spelling of " + name)
+    for source in (r"\mathord{\int}x", r"a\mathord{ \sum }_{i}b"):
+        sign = load(source)
+        expect(load(sign.latex()).latex(), sign.latex(),
+               f"second save of {source!r}")
+        expect(r"\mathord{" in sign.latex(), True, f"save of {source!r}")
+    expect(compact(load(r"\mathbf{\int}x").latex()), r"\int{}x",
+           "a styled operator command stays an operator")
     expect(compact(load(r"\mathbf{\wedge\sim}").latex()),
            r"\mathbf{\wedge}\mathbf{\sim}", "bold relations")
     for sign in "-*<>=+":
