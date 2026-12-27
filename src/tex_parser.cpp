@@ -426,10 +426,22 @@ private:
                 skip_space();
             }
         }
+        bool primesRead = groupedPrime;
         bool plainSup = false;
         for (;;) {
             skip_space();
             char c = peek();
+            /* x_i' is x_i^{\prime}: the prime belongs to the base, not to a
+             * character of its own after the subscript. */
+            if (c == '\'' && literalSpaceDepth_ == 0 && sc && !sc->hasSup) {
+                while (peek() == '\'') {
+                    ++p_;
+                    sc->sup.push_back(make_char(TF_SYMBOL, 0x2032));
+                    skip_space();
+                }
+                sc->hasSup = primesRead = true;
+                continue;
+            }
             if (c != '_' && c != '^') break;
             ++p_;
             if (!sc) {
@@ -442,7 +454,7 @@ private:
                 /* Doubled braces mark a superscript the author filled with
                  * primes, as opposed to the prime decoration. */
                 plainSup = unwrap_group_if(argument, is_primes);
-                if (!groupedPrime) sc->sup.clear();
+                if (!primesRead) sc->sup.clear();
                 for (auto& node : argument) sc->sup.push_back(std::move(node));
                 sc->hasSup = true;
             }

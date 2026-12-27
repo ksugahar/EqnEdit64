@@ -376,7 +376,7 @@ bool large(const Xml &x) {
          std::string("∑∏∐⋃⋂∫∬∭∮∯∰").find(x.text) != std::string::npos &&
          !x.text.empty();
 }
-std::string nary(const Xml &n, const std::string &body) {
+std::string naryOpen(const Xml &n) {
   const auto &base = unwrapped(*n.children.at(0));
   const bool lo = n.name == "msub" || n.name == "msubsup" ||
                   n.name == "munder" || n.name == "munderover";
@@ -391,7 +391,7 @@ std::string nary(const Xml &n, const std::string &body) {
          (!hi ? "<m:supHide m:val=\"1\"/>" : "") + control() +
          "</m:naryPr><m:sub>" + (lo ? emit(*n.children.at(1)) : "") +
          "</m:sub><m:sup>" + (hi ? emit(*n.children.at(lo ? 2 : 1)) : "") +
-         "</m:sup><m:e>" + body + "</m:e></m:nary>";
+         "</m:sup><m:e>";
 }
 // A fence is recognized by its visible delimiter, on both producers, rather
 // than their different fence/stretchy/largeop attributes. Atomic mrows keep
@@ -459,49 +459,50 @@ bool namedFunction(const Xml &node) {
           inherited(n, "mathvariant") == "normal") &&
          names.find("|" + content(n) + "|") != std::string::npos;
 }
-std::string sequence(const Xml &n) {
+// An operator's body and a function's argument run on over the siblings after
+// them and may contain further operators and functions: the inner sum of
+// \sum_i\sum_j x owns x. Open objects are kept on a stack, innermost last, so
+// a long chain of operators does not use the call stack.
+std::string sequence(const Xml &n) { return sequence(n, 0, n.children.size()); }
+std::string sequence(const Xml &n, size_t first, size_t last) {
+  struct Open {
+    bool function;
+    std::vector<std::string> outside, inside;
+  };
+  std::vector<Open> open;
+  std::vector<std::string> row;
   std::string out;
-  for (size_t i = 0; i < n.children.size(); i++) {
+  auto close = [&] {
+    // A function takes one term, so the end of that term ends it as well.
+    do {
+      out += open.back().function ? "</m:e></m:func>" : "</m:e></m:nary>";
+      open.pop_back();
+    } while (!open.empty() && open.back().function && open.back().inside.empty());
+  };
+  for (size_t i = first; i < last; ++i) {
     const auto &c = *n.children[i];
+    while (!open.empty() &&
+           operandBoundary(c, open.back().inside, open.back().outside))
+      close();
+    const auto before = row;
+    advanceFence(c, row);
+    for (auto &object : open) advanceFence(c, object.inside);
     if (scripted(c) && !c.children.empty() && large(*c.children[0])) {
-      std::string operand;
-      std::vector<std::string> outside, inside;
-      for (size_t prefix = 0; prefix < i; ++prefix)
-        advanceFence(*n.children[prefix], outside);
-      while (i + 1 < n.children.size()) {
-        const auto &next = *n.children[i + 1];
-        if (operandBoundary(next, inside, outside))
-          break;
-        advanceFence(next, inside);
-        operand += emit(next);
-        i++;
-      }
-      out += nary(c, operand);
+      out += naryOpen(c);
+      open.push_back({false, before, {}});
     } else if (namedFunction(c)) {
-      const auto name = emit(unwrapped(c));
-      if (i + 1 < n.children.size() &&
-          unwrapped(*n.children[i + 1]).name == "mo" &&
+      out += "<m:func><m:fName>" + emit(unwrapped(c)) + "</m:fName><m:e>";
+      open.push_back({true, before, {}});
+      if (i + 1 < last && unwrapped(*n.children[i + 1]).name == "mo" &&
           content(*n.children[i + 1]) == "\xE2\x81\xA1")
         ++i;
-      std::string argument;
-      std::vector<std::string> outside, inside;
-      for (size_t prefix = 0; prefix < i; ++prefix)
-        advanceFence(*n.children[prefix], outside);
-      while (i + 1 < n.children.size()) {
-        const auto &next = *n.children[i + 1];
-        if (operandBoundary(next, inside, outside))
-          break;
-        advanceFence(next, inside);
-        argument += emit(next);
-        ++i;
-        if (inside.empty())
-          break;
-      }
-      out += "<m:func><m:fName>" + name + "</m:fName><m:e>" + argument +
-             "</m:e></m:func>";
-    } else
+    } else {
       out += emit(c);
+      if (!open.empty() && open.back().function && open.back().inside.empty())
+        close();
+    }
   }
+  while (!open.empty()) close();
   return out;
 }
 std::string wrapped(const std::string &tag, const std::string &body) {
@@ -517,8 +518,7 @@ std::string emit(const Xml &n) {
       !fenceClose(content(unwrapped(*n.children.front()))).empty() &&
       fenceClose(content(unwrapped(*n.children.front()))) == content(unwrapped(*n.children.back())) &&
       singleDelimiterPair(n)) {
-    std::string body;
-    for (size_t i = 1; i + 1 < n.children.size(); ++i) body += child(i);
+    const std::string body = sequence(n, 1, n.children.size() - 1);
     return wrapped("d", wrapped("dPr",
         "<m:begChr m:val=\"" + escape(content(*n.children.front())) +
         "\"/><m:endChr m:val=\"" + escape(content(*n.children.back())) +
@@ -543,7 +543,7 @@ std::string emit(const Xml &n) {
            ";font-style:normal;mso-fareast-language:en-US\" lang=\"en-US\">&#160;</span></m:r>";
   }
   if (scripted(n) && !n.children.empty() && large(*n.children[0]))
-    return nary(n, "");
+    return naryOpen(n) + "</m:e></m:nary>";
   if (name == "mfrac")
     return wrapped("f", wrapped("fPr", (n.attr("linethickness") == "0"
                                             ? "<m:type m:val=\"noBar\"/>"

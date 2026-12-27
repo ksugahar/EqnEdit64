@@ -248,7 +248,8 @@ NodePtr clone_node(const Node& n) {
 static const struct { const char* command; uint32_t code; } kOperatorSigns[] = {
     {"\\int", 0x222B}, {"\\iint", 0x222C}, {"\\iiint", 0x222D},
     {"\\oint", 0x222E}, {"\\sum", 0x2211}, {"\\prod", 0x220F},
-    {"\\coprod", 0x2210},
+    {"\\coprod", 0x2210}, {"\\bigcup", 0x22C3}, {"\\bigcap", 0x22C2},
+    {"\\oiint", 0x222F}, {"\\oiiint", 0x2230},
 };
 
 uint32_t operator_code(const std::string& command) {

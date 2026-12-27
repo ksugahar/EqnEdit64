@@ -3379,57 +3379,54 @@
       "|sin|cos|tan|cot|sec|csc|sinh|cosh|tanh|arcsin|arccos|arctan|log|ln|exp|lim|".indexOf("|" + node.textContent + "|") !== -1;
   }
 
+  // An operator's body and a function's argument run on over the siblings after
+  // them and may contain further operators and functions: the inner sum of
+  // \sum_i\sum_j x owns x. Open objects are kept on a stack, innermost last.
+  // Closing enclosing fences and separators at operand depth zero stay outside
+  // m:e; matched fences inside the operand remain inside.
   function officeOmmlChildren(node) {
     var result = "";
     var children = Array.prototype.slice.call(node.children || []);
+    var open = [], row = [];
+    function closeObject() {
+      // A function takes one term, so the end of that term ends it as well.
+      do {
+        result += open.pop().isFunction ? "</m:e></m:func>" : "</m:e></m:nary>";
+      } while (open.length && open[open.length - 1].isFunction && !open[open.length - 1].inside.length);
+    }
     for (var i = 0; i < children.length; i++) {
       var child = children[i];
+      while (open.length && officeOperandBoundary(child, open[open.length - 1].inside,
+          open[open.length - 1].outside)) closeObject();
+      var before = row.slice();
+      officeAdvanceFence(child, row);
+      for (var j = 0; j < open.length; j++) officeAdvanceFence(child, open[j].inside);
       var scripted = /^(msub|msup|msubsup|munder|mover|munderover)$/.test(child.localName);
       var parts = Array.prototype.slice.call(child.children || []);
       if (scripted && parts[0] && parts[0].localName === "mo" &&
           "∑∏∐⋃⋂∫∬∭∮∯∰".indexOf(parts[0].textContent) >= 0) {
-        // A scripted large operator and the adjacent operand form one nary
-        // object. Closing enclosing fences and separators at operand depth zero
-        // stay outside m:e; matched fences inside the operand remain inside.
-        var operand = "";
-        var outside = [], inside = [];
-        for (var prefix = 0; prefix < i; prefix++)
-          officeAdvanceFence(children[prefix], outside);
-        while (i + 1 < children.length) {
-          var next = children[i + 1];
-          if (officeOperandBoundary(next, inside, outside)) break;
-          officeAdvanceFence(next, inside);
-          operand += officeOmmlNode(next);
-          i++;
-        }
         var lower = /^(msub|msubsup|munder|munderover)$/.test(child.localName) ? parts[1] : null;
         var upper = /^(msup|mover)$/.test(child.localName) ? parts[1] :
           /^(msubsup|munderover)$/.test(child.localName) ? parts[2] : null;
-        result += officeOmmlNary(parts[0], lower, upper,
-          /^m(under|over|underover)$/.test(child.localName) ? "undOvr" : "subSup", operand);
+        result += officeOmmlNaryOpen(parts[0], lower, upper,
+          /^m(under|over|underover)$/.test(child.localName) ? "undOvr" : "subSup");
+        open.push({isFunction: false, outside: before, inside: []});
       } else if (officeNamedFunction(child)) {
-        var functionName = officeOmmlNode(officeUnwrapped(child));
+        result += "<m:func><m:fName>" + officeOmmlNode(officeUnwrapped(child)) + "</m:fName><m:e>";
+        open.push({isFunction: true, outside: before, inside: []});
         if (i + 1 < children.length && officeUnwrapped(children[i + 1]).localName === "mo" &&
             children[i + 1].textContent === "\u2061") i++;
-        var argument = "", functionOutside = [], functionInside = [];
-        for (var before = 0; before < i; before++) officeAdvanceFence(children[before], functionOutside);
-        while (i + 1 < children.length) {
-          var argumentNode = children[i + 1];
-          if (officeOperandBoundary(argumentNode, functionInside, functionOutside)) break;
-          officeAdvanceFence(argumentNode, functionInside);
-          argument += officeOmmlNode(argumentNode);
-          i++;
-          if (!functionInside.length) break;
-        }
-        result += "<m:func><m:fName>" + functionName + "</m:fName><m:e>" + argument + "</m:e></m:func>";
       } else {
         result += officeOmmlNode(child);
+        if (open.length && open[open.length - 1].isFunction && !open[open.length - 1].inside.length)
+          closeObject();
       }
     }
+    while (open.length) closeObject();
     return result;
   }
 
-  function officeOmmlNary(base, sub, sup, limitLocation, operand) {
+  function officeOmmlNaryOpen(base, sub, sup, limitLocation) {
     return "<m:nary><m:naryPr><m:chr m:val=\"" +
       officeHtmlEscape(base.textContent) + "\"/><m:limLoc m:val=\"" +
       limitLocation + "\"/><m:grow m:val=\"on\"/>" +
@@ -3437,8 +3434,11 @@
       (!sup ? '<m:supHide m:val="1"/>' : "") +
       officeOmmlControl() + "</m:naryPr><m:sub>" +
       (sub ? officeOmmlNode(sub) : "") + "</m:sub><m:sup>" +
-      (sup ? officeOmmlNode(sup) : "") + "</m:sup><m:e>" +
-      (operand || "") + "</m:e></m:nary>";
+      (sup ? officeOmmlNode(sup) : "") + "</m:sup><m:e>";
+  }
+
+  function officeOmmlNary(base, sub, sup, limitLocation) {
+    return officeOmmlNaryOpen(base, sub, sup, limitLocation) + "</m:e></m:nary>";
   }
 
   function officeOmmlBar(base, position) {

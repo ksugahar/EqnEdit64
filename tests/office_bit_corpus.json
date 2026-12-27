@@ -414,6 +414,36 @@
     "tex": "\\begin{aligned}x&\\le 1\\\\y&\\leq 2\\end{aligned}"
   },
   {
+    "id": "nested-sums",
+    "tex": "\\sum_i\\sum_ja_{ij}+b",
+    "nary_count": 2
+  },
+  {
+    "id": "nested-sum-integral-function",
+    "tex": "\\sum_i\\int_a^b\\sin x=c",
+    "nary_count": 2
+  },
+  {
+    "id": "nested-sum-in-fence",
+    "tex": "\\sum_i\\left(\\sum_ja+b\\right)c=d",
+    "nary_count": 2
+  },
+  {
+    "id": "function-of-sum",
+    "tex": "\\sin\\sum_ix+1",
+    "nary_count": 1
+  },
+  {
+    "id": "prime-after-subscript",
+    "tex": "x_i'+1",
+    "nary_count": 0
+  },
+  {
+    "id": "union-sign-subscript",
+    "tex": "\\mathord{\\bigcup}_ax",
+    "nary_count": 0
+  },
+  {
     "id": "operator-sign-superscript",
     "tex": "\\mathord{\\sum}^2x",
     "nary_count": 0

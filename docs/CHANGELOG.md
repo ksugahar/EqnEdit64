@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- A prime after a subscript, as in `x_i'`, is the superscript of the same base on the canvas and in PowerPoint. It was an ordinary apostrophe after the subscript.
+- In PowerPoint, the inner operator of `\sum_i\sum_j x` holds the term after it. Its body was empty. The same holds for integrals, for a sum in parentheses and for functions such as `\sin\sum_i x`, in the Windows and the Web edition.
+- `\mathord{\bigcup}`, `\mathord{\bigcap}`, `\mathord{\oiint}` and `\mathord{\oiiint}` can be copied to PowerPoint and keep their meaning after save and reopen.
+
 ## 3.1.11
 
 - Ctrl+U inserts a sum. After Ctrl+K, `P` `N` `=` `~` `.` `U` and `Shift+U` insert ±, ∇, ≠, ≈, ⋅, ∪ and ∩. No existing key changed.

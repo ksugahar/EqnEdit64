@@ -78,6 +78,34 @@ def main() -> int:
     grouped = load(r"\sum{x}'")
     expect(compact(grouped.latex()), r"\sumx^{\prime}", "apostrophe on a group")
 
+    # A prime after a subscript is the superscript of the same base, and one
+    # typed as a separate character stays separate when saved and reopened.
+    for source, wanted in (
+            (r"x_i'", r"x_{i}^{\prime}"),
+            (r"{x}_i'", r"x_{i}^{\prime}"),
+            (r"{x}_i''", r"x_{i}^{\prime\prime}"),
+            (r"x_i'^2", r"x_{i}^{\prime2}"),
+            (r"\mathord{\int}_i'", r"{\mathord{\int}}_{i}^{\prime}"),
+            (r"x_i{'}", r"x_{i}{'}"),
+            (r"x_i^2{'}", r"x_{i}^{2}'"),
+            (r"{}^{a}/{}_{b}{'}", r"{}^{a}/{}_{b}{'}")):
+        first = load(source)
+        expect(compact(first.latex()), wanted, f"prime in {source!r}")
+        again = load(first.latex())
+        expect(again.latex(), first.latex(), f"second save of {source!r}")
+        expect(again.caret_stops(), first.caret_stops(),
+               f"structure after reopening {source!r}")
+
+    # A sign that stands alone is not the operator with its limits and body.
+    for sign in ("sum", "prod", "coprod", "bigcup", "bigcap", "int", "iint",
+                 "iiint", "oint", "oiint", "oiiint"):
+        source = "\\mathord{\\" + sign + "}_ax"
+        first = load(source)
+        expect(compact(first.latex()), "{\\mathord{\\" + sign + "}}_{a}x",
+               f"read {source!r}")
+        again = load(first.latex())
+        expect(again.latex(), first.latex(), f"second save of {source!r}")
+
     # Reading must not repeat work per level.  Doubling per level would need
     # 2^60 steps here; the bound is far above any linear reading time.
     for opening, closing in ((r"{}^a/{", "}"), (r"{}^{a}/{}_{", "}^{c}"),

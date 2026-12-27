@@ -356,10 +356,17 @@ static void append_written_nodes(const NodeList& nodes, size_t first,
     }
 }
 
-/* Whether the last thing written for this node is read as one group, to which
- * a following apostrophe attaches: an operator's braced body, a colour, or a
- * run of text, function or math-alphabet characters. */
+/* Whether a following apostrophe would attach to the last thing written for
+ * this node: an operator's braced body, a colour, a subscript without a
+ * superscript (also the denominator of a slashed fraction), or a run of text,
+ * function or math-alphabet characters. */
 static bool reads_as_group(const Node& node) {
+    if (node.tag() == Node::kScript) {
+        const auto& script = static_cast<const ScriptNode&>(node);
+        return script.hasSub && !script.hasSup;
+    }
+    if (node.tag() == Node::kFrac)
+        return static_cast<const FracNode&>(node).slashed;
     if (node.tag() != Node::kChar)
         return node.tag() == Node::kBigOp || node.tag() == Node::kIntegral ||
                node.tag() == Node::kGroup || node.tag() == Node::kMathbf;

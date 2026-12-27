@@ -79,5 +79,20 @@ int main() {
         require(latex_to_powerpoint_math(tex).find("<m:nary>") !=
                     std::string::npos,
                 "an operator with limits lost its body");
+    for (const std::string sign : {"sum", "prod", "coprod", "bigcup", "bigcap",
+                                   "int", "iint", "iiint", "oint", "oiint",
+                                   "oiiint"})
+        require(latex_to_powerpoint_math("\\mathord{\\" + sign + "}_ax")
+                        .find("<m:sSub>") != std::string::npos,
+                "PowerPoint refused an operator sign in \\mathord");
+    /* The inner operator owns the term, also behind a function and in a
+     * fence, and no operator is left with an empty body. */
+    for (const std::string tex : {"\\sum_i\\sum_jx", "\\sum_i\\int_a^bx+y",
+                                  "\\sin\\sum_ix", "\\sum_i\\sin\\sum_jx",
+                                  "(\\sum_ix)y", "\\sum_i(\\sum_jx+y)z",
+                                  "\\left(\\prod_i\\sum_jx\\right)y"})
+        require(latex_to_powerpoint_math(tex).find("<m:e></m:e></m:nary>") ==
+                    std::string::npos,
+                "a nested operator lost its body");
     std::cout << "PASS: fixed delimiter commands, TeX fixed points, styled fences and canonical math text\n";
 }
