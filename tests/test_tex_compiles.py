@@ -57,6 +57,8 @@ def pieces():
         ("alphabet mathit", r"\mathit{x}"),
         ("alphabet mathbf", r"\mathbf{x}"),
         ("bold digits and signs", r"\mathbf{0.5=\%\{\}\#\$\_\&(/)}"),
+        ("styled caret and tilde",
+         r"\mathbf{\textasciicircum\textasciitilde}\mathrm{\textasciicircum}"),
         ("alphabet mathsf", r"\mathsf{x}"),
         ("alphabet mathtt", r"\mathtt{x}"),
         ("alphabet mathcal", r"\mathcal{X}"),

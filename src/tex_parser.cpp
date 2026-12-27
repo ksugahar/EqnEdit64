@@ -864,9 +864,9 @@ private:
             return styled_group(TF_TEXT);
         if (cmd == "\\mathrm")
             return styled_group(TF_ROMAN);
-        if (cmd == "\\textbackslash") return make_char(TF_TEXT, '\\', '\\');
-        if (cmd == "\\textasciicircum") return make_char(TF_TEXT, '^', '^');
-        if (cmd == "\\textasciitilde") return make_char(TF_TEXT, '~', '~');
+        if (cmd == "\\textbackslash") return text_sign('\\');
+        if (cmd == "\\textasciicircum") return text_sign('^');
+        if (cmd == "\\textasciitilde") return text_sign('~');
         if (cmd == "\\operatorname") return styled_group(TF_FUNCTION);
         if (cmd == "\\mathbf")
             return styled_group(TF_VECTOR);
@@ -983,11 +983,31 @@ private:
             }
         } else {
             inner = parse_arg();
+            for (auto& n : inner) unwrap_text_sign(n);
         }
         retype(inner, typeface);
         auto line = std::make_unique<LineNode>();
         line->children = std::move(inner);
         return line;
+    }
+
+    /* The {} that ends such a command is part of it, not an empty group that
+     * would split the text around it. */
+    NodePtr text_sign(char sign) {
+        if (s_.compare(p_, 2, "{}") == 0) p_ += 2;
+        return make_char(TF_TEXT, uint32_t(sign), sign);
+    }
+
+    /* \text{\textasciicircum} inside a math alphabet is how a styled ^ is
+     * spelled; the \text is no group the author made. */
+    static void unwrap_text_sign(NodePtr& n) {
+        if (!n || n->tag() != Node::kLine) return;
+        NodeList& inner = static_cast<LineNode&>(*n).children;
+        if (inner.size() != 1 ||
+            !(is_char(inner[0], '^') || is_char(inner[0], '~')))
+            return;
+        NodePtr sign = std::move(inner[0]);
+        n = std::move(sign);
     }
 
     static void retype(NodeList& list, int typeface) {

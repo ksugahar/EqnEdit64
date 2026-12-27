@@ -8,6 +8,7 @@
 - Nested `{}^a/{...}` input is read in time proportional to its length.
 - Loading, pasting and reopening share one nesting limit, counted on the structure of the equation, so everything that is accepted can be saved and opened again.
 - Bold digits and signs, as in `\mathbf{0}` and `\mathbf{=}`, stay bold after save and reopen, and bold `\%`, `\{` and the like are saved as valid TeX.
+- A styled `^` or `~` no longer turns into the relations `\wedge` and `\sim` when saved, and a bold slash between scripts stays bold.
 - Grouped sums and integrals keep their own bodies when the braces around them are not saved.
 - Enter and Tab are refused when the added rows would nest an equation too deeply to be opened again.
 - Enter beside a multi-line equation and Tab in its last column respect the limit of 99 rows and 99 columns.

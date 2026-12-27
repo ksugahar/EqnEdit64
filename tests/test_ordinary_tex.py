@@ -282,6 +282,30 @@ def main() -> int:
                    f"bold characters of saved {source!r}")
             expect(tex_to_mathml(source).count('"bold"') > 0, True,
                    f"bold in {source!r}")
+    # ^ and ~ stay themselves in every style, and saving settles at once.
+    for style in ("vector", "roman", "italic", "text", "function"):
+        for sign, relation in (("^", "\u2227"), ("~", "\u223c"),
+                               ("\\", "\u2216")):
+            typed = Equation()
+            typed.insert_styled_text("x" + sign + "y", style)
+            saved = typed.latex()
+            expect(load(saved).latex(), saved, f"{style} {sign} saved twice")
+            shown = tex_to_mathml(saved)
+            expect((sign in shown, relation in shown), (True, False),
+                   f"{style} {sign} saved as {saved!r}")
+    expect(compact(load(r"\mathbf{\wedge\sim}").latex()),
+           r"\mathbf{\wedge}\mathbf{\sim}", "bold relations")
+    for sign in "-*<>=+":
+        typed = Equation()
+        typed.insert_styled_text(sign, "vector")
+        expect(load(typed.latex()).latex(), typed.latex(),
+               f"typed bold {sign} saved twice")
+    for bar in (r"\mathbf{/}", r"\mathrm{/}"):
+        source = "{}^{a}" + bar + "{}_{b}"
+        saved = load(source).latex()
+        expect(compact(saved), source, f"slash between scripts, {bar}")
+        expect(tex_to_mathml(saved), tex_to_mathml(source), f"look of {bar}")
+
     expect(compact(load(r"\mathbf{12}").latex()), r"\mathbf{1}\mathbf{2}",
            "bold number")
     typed = Equation()

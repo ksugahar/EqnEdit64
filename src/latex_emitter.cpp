@@ -153,7 +153,9 @@ static bool is_slash_between_scripts(const std::vector<const Node*>& nodes,
         return false;
     const auto& bar = static_cast<const CharNode&>(*nodes[at]);
     const auto& den = static_cast<const ScriptNode&>(*nodes[at + 1]);
-    if (bar.charCode != '/' || !bar.delimiterCommand.empty() ||
+    /* A bold slash is written in \mathbf, which already keeps it apart. */
+    if (bar.charCode != '/' || bar.typeface == TF_VECTOR ||
+        !bar.delimiterCommand.empty() ||
         !den.base.empty() || !den.hasSub || den.hasSup)
         return false;
     if (nodes[at - 1]->tag() == Node::kScript) {
@@ -232,8 +234,10 @@ static void append_math_char(std::string& out, uint32_t cp) {
         case '$':  out += "\\$"; break;
         case '_':  out += "\\_"; break;
         case '&':  out += "\\&"; break;
-        case '^':  out += "\\wedge "; break;
-        case '~':  out += "\\sim "; break;
+        /* The characters themselves, not the relations that look like them.
+         * TeX has them only as text, so \text makes them legal here. */
+        case '^':  out += "\\text{\\textasciicircum}"; break;
+        case '~':  out += "\\text{\\textasciitilde}"; break;
         default:   if (cp >= 0x20) out += char(cp); break;
         }
         return;
@@ -611,17 +615,9 @@ void LaTeXEmitter::emitChar(const CharNode& ch, std::string& out) {
     else if (tf == TF_VECTOR) {
         if (code == ' ') {
             out += ' ';     /* ignored in math; an empty wrapper says nothing */
-        } else if (code > 0x20 && code < 0x7F) {
-            out += "\\mathbf{";
-            append_math_char(out, code);
-            out += '}';
         } else {
             out += "\\mathbf{";
-            const char* s = code <= 0xFFFF
-                          ? map_lookup(UNICODE_MAP, UNICODE_MAP_N, uint16_t(code))
-                          : nullptr;
-            if (s) out += s;
-            else append_text_char(out, code);
+            append_math_char(out, code);
             out += '}';
         }
     }
