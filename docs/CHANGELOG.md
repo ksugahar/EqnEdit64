@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 3.1.10
 
 - A braced group with a script after a sum or an integral, as in `\sum{x}^2`, keeps its script. 3.1.9 turned the script into an ordinary character, also when it opened equations saved by 3.1.8.
 - Superscripts, oversets and slashes the author filled by hand no longer reopen as the prime, frown/smile and slash-fraction templates.
