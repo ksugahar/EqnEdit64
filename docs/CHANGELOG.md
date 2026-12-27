@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 3.1.11
 
 - Ctrl+U inserts a sum. After Ctrl+K, `P` `N` `=` `~` `.` `U` and `Shift+U` insert ±, ∇, ≠, ≈, ⋅, ∪ and ∩. No existing key changed.
 - Pressing Shift after Ctrl+T, Ctrl+K, Ctrl+G or Ctrl+B no longer cancels the shortcut, so `Shift+E`, capital Greek letters, `<` and `|` work as documented.
