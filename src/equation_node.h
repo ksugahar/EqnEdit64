@@ -39,6 +39,7 @@ std::vector<NodeList*> node_slots(Node& n);
  * point and back; 0 or nullptr for anything else. */
 uint32_t operator_code(const std::string& command);
 const char* operator_command(uint32_t code);
+std::string drawn_operator_sign(uint32_t code);   /* \mathord{...}, or empty */
 
 /* The sign \mathord{\int} as read from TeX; its braces take a prime. */
 bool is_operator_sign(const Node& node);

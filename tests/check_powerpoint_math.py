@@ -111,7 +111,7 @@ def main():
                               text=True, encoding="utf-8", errors="replace", timeout=30)
     try:
         excluded = {f["id"] for f in corpus if f.get("coverage") == "excluded"}
-        assert excluded == {"boxed", "binom", "cancel"} and len(corpus) == 89
+        assert excluded == {"boxed", "binom", "cancel"} and len(corpus) == 92
         ids = [fixture["id"] for fixture in corpus]
         assert len(set(ids)) == len(ids), "Duplicate corpus fixture ID"
         assert {"relation-alias-le", "relation-alias-ge", "relation-alias-ne",
@@ -180,7 +180,7 @@ def main():
                     following = siblings[siblings.index(nary) + 1:]
                     assert any("".join(node.itertext()).endswith(tail) for node in following), fixture["id"]
             report["covered"] += 1
-        assert report["covered"] == 86 and report["rejected"] == 3
+        assert report["covered"] == 89 and report["rejected"] == 3
         for i, tex in enumerate([r"\unknown{x}", r"\begin{unknown}x\end{unknown}",
                                  r"\frac{x}{y", r"\begin{aligned}x\end{matrix}"]):
             source = args.output / f"invalid-{i}.tex"

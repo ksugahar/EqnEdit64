@@ -79,7 +79,7 @@ def pieces():
                        "\u211d\u2102")),
         *(("%s styled %s" % (style, ascii(sign)), typed(sign, style))
           for style in ("vector", "roman", "italic", "function")
-          for sign in ("\u222b\u2211\u220f",)),
+          for sign in ("\u222b\u2211\u220f", "\u222f\u2230")),
         ("alphabet mathsf", r"\mathsf{x}"),
         ("alphabet mathtt", r"\mathtt{x}"),
         ("alphabet mathcal", r"\mathcal{X}"),

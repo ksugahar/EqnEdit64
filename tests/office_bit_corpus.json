@@ -466,5 +466,17 @@
   {
     "id": "relation-alias-text-literal",
     "tex": "\\text{le ge ne left leqword}"
+  },
+  {
+    "id": "prime-before-subscript",
+    "tex": "x'_i+f(x)'"
+  },
+  {
+    "id": "prime-on-function-and-fraction",
+    "tex": "\\sin'x+{\\frac{a}{b}}''"
+  },
+  {
+    "id": "drawn-surface-integral-sign",
+    "tex": "\\mathrm{\\mathord{\\bigcirc\\mkern-23mu\\iint}}x"
   }
 ]

@@ -87,7 +87,21 @@ def main() -> int:
             (r"x_i'^2", r"x_{i}^{\prime2}"),
             (r"\mathord{\int}_i'", r"{\mathord{\int}}_{i}^{\prime}"),
             (r"x_i{'}", r"x_{i}{'}"),
-            (r"x_i^2{'}", r"x_{i}^{2}'"),
+            (r"x_i^2{'}", r"x_{i}^{2}{'}"),
+            # In either order, and on every kind of atom.
+            (r"x'", r"x^{\prime}"),
+            (r"x'_i", r"x_{i}^{\prime}"),
+            (r"x''_i^2", r"x_{i}^{\prime\prime2}"),
+            (r"f(x)'", r"f(x)^{\prime}"),
+            (r"\sin'x", r"\sin^{\prime}x"),
+            (r"x{'}", r"x{'}"),
+            (r"''x", r"''x"),
+            (r"\text{don't}", r"\text{don't}"),
+            # Not TeX, but nothing typed is dropped.
+            (r"x_i'^2_j", r"x_{i}^{\prime2}{}_{j}"),
+            (r"x_i_j", r"x_{i}{}_{j}"),
+            (r"x^2^3", r"x^{2}{}^{3}"),
+            (r"_j", r"{}_{j}"),
             (r"{}^{a}/{}_{b}{'}", r"{}^{a}/{}_{b}{'}"),
             # As saved by 3.1.11: both subscripts and the fraction survive.
             (r"x_{i}'_{j}", r"x_{i}{'}_{j}"),
@@ -99,6 +113,50 @@ def main() -> int:
         expect(again.latex(), first.latex(), f"second save of {source!r}")
         expect(again.caret_stops(), first.caret_stops(),
                f"structure after reopening {source!r}")
+
+    # The same on the canvas; Backspace takes one prime at a time.
+    for before, marks, wanted, undone in (
+            ("x", "'", r"x^{\prime}", "x"),
+            ("x", "'''", r"x^{\prime\prime\prime}", r"x^{\prime\prime}"),
+            (r"x_i", "'", r"x_{i}^{\prime}", r"x_{i}"),
+            (r"x_i", "''", r"x_{i}^{\prime\prime}", r"x_{i}^{\prime}"),
+            (r"x^2", "'", r"x^{\prime2}", None),
+            (r"\sin", "'", r"\sin^{\prime}", r"\sin"),
+            (r"\frac{a}{b}", "'", r"{\frac{a}{b}}^{\prime}", r"\frac{a}{b}"),
+            ("", "'", "'", "")):
+        typed = load(before)
+        for mark in marks:
+            typed.insert_text(mark)
+        saved = typed.latex()
+        expect(compact(saved), wanted, f"{marks!r} typed after {before!r}")
+        expect(load(saved).latex(), saved, f"second save of {saved!r}")
+        expect(load(saved).caret_stops(), typed.caret_stops(),
+               f"structure of {saved!r}")
+        if undone is not None:
+            typed.backspace()
+            expect(compact(typed.latex()), undone, f"Backspace after {saved!r}")
+            typed.insert_text("w")
+            expect(compact(typed.latex()), undone + "w",
+                   f"typing after Backspace on {saved!r}")
+    word = Equation()
+    for key in "sin'x":
+        word.insert_text(key)
+    expect(compact(word.latex()), r"\sin^{\prime}x", "sin'x typed")
+
+    # Closed surface and volume integral signs are drawn from standard TeX.
+    for sign, code in (("oiint", "\u222f"), ("oiiint", "\u2230")):
+        for outer in (r"\operatorname{a%sb}", r"\mathrm{a%sb}"):
+            source = outer % (r"\mathord{" + "\\" + sign + "}")
+            first = load(source)
+            expect("\\" + sign in first.latex(), False,
+                   f"package needed by {first.latex()!r}")
+            expect(code in tex_to_mathml(first.latex()) or
+                   f"&#x{ord(code):X};" in tex_to_mathml(first.latex()), True,
+                   f"sign kept in {first.latex()!r}")
+            again = load(first.latex())
+            expect(again.latex(), first.latex(), f"second save of {source!r}")
+            expect(again.caret_stops(), first.caret_stops(),
+                   f"structure of {source!r}")
 
     # A sign that stands alone is not the operator with its limits and body.
     for sign in ("sum", "prod", "coprod", "bigcup", "bigcap", "int", "iint",

@@ -3018,7 +3018,10 @@
   function mathJaxTex(tex) {
     return leftAlignUnanchoredAligned(
       tex.replace(/\\bm(?=\s*\{)/g, "\\boldsymbol")
-        .replace(/\\dag(?![A-Za-z])/g, "\\dagger"));
+        .replace(/\\dag(?![A-Za-z])/g, "\\dagger")
+        // The Windows edition draws these signs for LaTeX; show the characters.
+        .split("\\bigcirc\\mkern-23mu\\iint").join("\u222F")
+        .split("\\bigcirc\\mkern-27mu\\iiint").join("\u2230"));
   }
 
   function splitUnanchoredOfficeRows(math) {
@@ -3160,6 +3163,12 @@
     var math = doc.documentElement;
     math.setAttribute("display", "inline");
     math.setAttribute("mathsize", "18pt");
+    // MathJax joins '' into one character; ^{\prime\prime} has two primes.
+    Array.prototype.forEach.call(math.querySelectorAll("mo"), function (node) {
+      var count = ["", "\u2032", "\u2033", "\u2034", "\u2057"]
+        .indexOf(node.textContent);
+      if (count > 1) node.textContent = Array(count + 1).join("\u2032");
+    });
     // Native text groups retain these supported relation commands as upright
     // glyphs. MathJax leaves their spelling in mtext; match that Office route.
     Array.prototype.forEach.call(math.querySelectorAll("mtext"), function (node) {

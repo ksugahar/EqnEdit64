@@ -378,7 +378,12 @@ private:
      * never had, so a saved document would reopen with another structure. */
     static void set_script_base(ScriptNode& sc, NodePtr base) {
         if (base->tag() == Node::kLine) {
-            for (auto& n : static_cast<LineNode&>(*base).children)
+            NodeList* inner = &static_cast<LineNode&>(*base).children;
+            /* {\text{w}}: the wrapper of a style is no level either. */
+            while (inner->size() == 1 && (*inner)[0] &&
+                   (*inner)[0]->tag() == Node::kLine)
+                inner = &static_cast<LineNode&>(*(*inner)[0]).children;
+            for (auto& n : *inner)
                 if (n) sc.base.push_back(std::move(n));
             return;
         }
@@ -386,7 +391,11 @@ private:
     }
 
     NodePtr parse_atom_with_scripts() {
-        NodePtr base = parse_atom();
+        skip_space();
+        /* A script with nothing to stand on, _j or the second one of x_i_j,
+         * has an empty base as in TeX; its content is never dropped. */
+        NodePtr base = peek() == '_' || peek() == '^'
+            ? std::make_unique<LineNode>() : parse_atom();
         return base ? parse_scripts(std::move(base)) : nullptr;
     }
 
@@ -409,14 +418,12 @@ private:
         }
 
         std::unique_ptr<ScriptNode> sc;
-        /* A group's braces are an attachment boundary even when it is empty.
-         * Leaving its apostrophes as sibling characters would flatten {a+b}'
-         * into a+b', and a^2{}' into an invalid double superscript. */
+        /* An apostrophe is a prime on the atom before it, as in TeX: x'_i is
+         * x_i^{\prime}, and {a+b}' has the prime on the whole group. */
         skip_space();
-        const bool groupedPrime = literalSpaceDepth_ == 0 &&
-                                  (base->tag() == Node::kLine || base->tag() == Node::kGroup ||
-                                   is_operator_sign(*base)) && peek() == '\'';
-        if (groupedPrime) {
+        const bool leadingPrime = literalSpaceDepth_ == 0 && peek() == '\'' &&
+                                  takes_prime(*base);
+        if (leadingPrime) {
             sc = std::make_unique<ScriptNode>();
             set_script_base(*sc, std::move(base));
             sc->hasSup = true;
@@ -426,7 +433,8 @@ private:
                 skip_space();
             }
         }
-        bool primesRead = groupedPrime;
+        bool primesRead = leadingPrime;
+        bool supRead = false;           /* a superscript written with ^ */
         bool plainSup = false;
         for (;;) {
             skip_space();
@@ -447,8 +455,8 @@ private:
                 continue;
             }
             if (c != '_' && c != '^') break;
-            /* x_i'^2_j: a second subscript must not replace the first. */
-            if (c == '_' && primesRead && sc->hasSub) break;
+            /* A second script of a kind must not replace the first. */
+            if (sc && (c == '_' ? sc->hasSub : supRead)) break;
             ++p_;
             if (!sc) {
                 sc = std::make_unique<ScriptNode>();
@@ -460,7 +468,7 @@ private:
                 /* Doubled braces mark a superscript the author filled with
                  * primes, as opposed to the prime decoration. */
                 plainSup = unwrap_group_if(argument, is_primes);
-                if (!primesRead) sc->sup.clear();
+                supRead = true;
                 for (auto& node : argument) sc->sup.push_back(std::move(node));
                 sc->hasSup = true;
             }
@@ -482,6 +490,13 @@ private:
     static bool is_char(const NodePtr& n, uint32_t code) {
         return n && n->tag() == Node::kChar &&
                static_cast<const CharNode&>(*n).charCode == code;
+    }
+
+    /* An apostrophe standing for itself and a space carry no prime. */
+    static bool takes_prime(const Node& n) {
+        if (n.tag() != Node::kChar) return true;
+        const auto& ch = static_cast<const CharNode&>(n);
+        return ch.charCode != '\'' && ch.typeface != TF_SPACE;
     }
 
     static bool is_primes(const NodeList& nodes) {
@@ -1082,6 +1097,16 @@ private:
         if (peek() == '{') {
             ++p_;
             skip_space();
+            for (const uint32_t code : {0x222Fu, 0x2230u}) {
+                const std::string drawn = drawn_operator_sign(code);
+                /* Without its "\\mathord{", which has been read. */
+                const std::string rest = drawn.substr(9);
+                if (s_.compare(p_, rest.size(), rest)) continue;
+                p_ += rest.size();
+                auto ch = make_char(TF_SYMBOL, code);
+                ch->latex = drawn;
+                return ch;
+            }
             if (peek() == '\\') {
                 const std::string name = read_command();
                 skip_space();

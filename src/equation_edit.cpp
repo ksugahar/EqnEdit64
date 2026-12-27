@@ -302,6 +302,18 @@ static bool is_prime_embell(const Node* node) {
     return type == EM_PRIME || type == EM_DPRIME || type == EM_TPRIME;
 }
 
+/* x_i^{\prime\prime}: a subscript and nothing but primes above it. */
+static bool is_scripted_prime(const Node& node) {
+    if (node.tag() != Node::kScript) return false;
+    const auto& script = static_cast<const ScriptNode&>(node);
+    if (!script.hasSub || script.sup.empty()) return false;
+    for (const NodePtr& mark : script.sup)
+        if (!mark || mark->tag() != Node::kChar ||
+            static_cast<const CharNode&>(*mark).charCode != 0x2032)
+            return false;
+    return true;
+}
+
 /* Take one prime off the embellishment at list[at].  The last prime unwraps
  * the node, splicing its base into the list.  Returns the index just after
  * what remains of it. */
@@ -1632,6 +1644,64 @@ void Equation::refresh_auto_function_word(int leftBoundary) {
     }
 }
 
+/* A typed apostrophe is a prime on the item before the caret, the same as in
+ * TeX.  Returns false where it stays a character: at the start of a slot,
+ * after text, a space, another plain apostrophe or a big operator. */
+bool Equation::attach_typed_prime(NodeList& l) {
+    if (index_ <= 0 || !l[size_t(index_ - 1)]) return false;
+    Node& before = *l[size_t(index_ - 1)];
+    const Node::Tag tag = before.tag();
+    if (tag == Node::kBigOp || tag == Node::kIntegral || tag == Node::kLim)
+        return false;
+    if (is_prime_embell(&before)) {
+        auto& mark = static_cast<EmbellNode&>(before);
+        if (mark.embellType != EM_TPRIME) {
+            mark.embellType = mark.embellType == EM_PRIME ? EM_DPRIME
+                                                          : EM_TPRIME;
+            return true;
+        }
+    }
+    if (tag == Node::kScript) {
+        /* x_i' and x^2' are x' with the same scripts. */
+        auto& script = static_cast<ScriptNode&>(before);
+        script.hasSup = true;
+        size_t at = 0;
+        while (at < script.sup.size() && script.sup[at] &&
+               script.sup[at]->tag() == Node::kChar &&
+               static_cast<const CharNode&>(*script.sup[at]).charCode == 0x2032)
+            ++at;
+        script.sup.insert(script.sup.begin() + at,
+                          make_char(TF_SYMBOL, 0x2032, 0));
+        return true;
+    }
+    size_t first = size_t(index_ - 1);
+    if (tag == Node::kChar) {
+        const auto& ch = static_cast<const CharNode&>(before);
+        if (ch.typeface == TF_TEXT || ch.typeface == TF_SPACE ||
+            ch.charCode == '\'')
+            return false;
+        /* The prime of sin' belongs to the whole name. */
+        const auto in_name = [&l](size_t i) {
+            return l[i] && l[i]->tag() == Node::kChar &&
+                   static_cast<const CharNode&>(*l[i]).typeface == TF_FUNCTION;
+        };
+        while (in_name(first) && first > 0 && in_name(first - 1)) --first;
+    }
+    if (int(path_.size()) + 1 + node_nesting(before) > kMaxNestingDepth)
+        return false;
+    auto mark = std::make_unique<EmbellNode>();
+    mark->embellType = EM_PRIME;
+    if (tag == Node::kLine)     /* a group only delimits the base */
+        mark->content = std::move(static_cast<LineNode&>(before).children);
+    else
+        for (size_t i = first; i < size_t(index_); ++i)
+            mark->content.push_back(std::move(l[i]));
+    l.erase(l.begin() + first, l.begin() + index_);
+    l.insert(l.begin() + first, std::move(mark));
+    index_ = int(first) + 1;
+    return true;
+}
+
 void Equation::insert_text_typeface(const std::string& utf8,
                                     int forcedTypeface) {
     NodeList* selected = nullptr;
@@ -1655,6 +1725,10 @@ void Equation::insert_text_typeface(const std::string& utf8,
     NodeList& l = here();
     clamp();
     for (uint32_t cp : utf8_codes(utf8)) {
+        if (forcedTypeface < 0 && cp == '\'' && attach_typed_prime(l)) {
+            functionPrefixEnd = -1;
+            continue;
+        }
         std::unique_ptr<CharNode> node;
         char ascii = cp < 0x80 ? char(cp) : 0;
         if (forcedTypeface >= 0)
@@ -2204,8 +2278,17 @@ bool Equation::backspace() {
             if (NodeList* slot = deepest_nonempty_path(fresh, int(target),
                                                        steps)) {
                 for (const CaretStep& step : steps) path_.push_back(step);
+                Node* owner = parent_node(path_);
                 if (is_prime_embell(slot->back().get())) {
                     index_ = peel_prime_at(*slot, slot->size() - 1);
+                } else if (owner && is_scripted_prime(*owner)) {
+                    /* x_i' goes back to the x_i it was typed on, and the
+                     * caret stays behind it as it does for x'. */
+                    auto& script = static_cast<ScriptNode&>(*owner);
+                    script.sup.pop_back();
+                    script.hasSup = !script.sup.empty();
+                    index_ = path_.back().child + 1;
+                    path_.pop_back();
                 } else {
                     slot->pop_back();
                     index_ = int(slot->size());

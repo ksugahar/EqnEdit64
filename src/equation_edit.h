@@ -237,6 +237,7 @@ private:
     void enter_first_empty_slot(Node& n);
     void clamp();
     void insert_text_typeface(const std::string& utf8, int forcedTypeface);
+    bool attach_typed_prime(NodeList& list);
     void refresh_auto_function_word(int leftBoundary = -1);
     bool find_slot_path(const NodeList* target, NodeList& list,
                         std::vector<CaretStep>& path) const;

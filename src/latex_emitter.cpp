@@ -233,10 +233,7 @@ static void append_function_char(std::string& out, uint32_t cp) {
     case '~':  out += "\\text{\\textasciitilde}"; return;
     default: break;
     }
-    if (const char* op = operator_command(cp)) {
-        out += "\\mathord{"; out += op; out += '}';
-        return;
-    }
+    if (operator_command(cp)) { out += drawn_operator_sign(cp); return; }
     const char* symbol = cp <= 0xFFFF
         ? map_lookup(UNICODE_MAP, UNICODE_MAP_N, uint16_t(cp)) : nullptr;
     if (symbol && !std::strncmp(symbol, "\\mathbb", 7)) out += symbol;
@@ -268,10 +265,7 @@ static void append_math_char(std::string& out, uint32_t cp) {
     }
     /* An operator as a plain character: \int alone would be read, and set
      * by TeX, as the operator with its limits and body. */
-    if (const char* op = operator_command(cp)) {
-        out += "\\mathord{"; out += op; out += '}';
-        return;
-    }
+    if (operator_command(cp)) { out += drawn_operator_sign(cp); return; }
     switch (cp) {       /* math fonts have no glyph for the raw character */
     case 0x00B1: out += "\\pm "; return;
     case 0x00D7: out += "\\times "; return;
@@ -356,26 +350,13 @@ static void append_written_nodes(const NodeList& nodes, size_t first,
     }
 }
 
-/* Whether a following apostrophe would attach to the last thing written for
- * this node: an operator's braced body, a colour, a subscript without a
- * superscript (also the denominator of a slashed fraction), or a run of text,
- * function or math-alphabet characters. */
-static bool reads_as_group(const Node& node) {
-    if (node.tag() == Node::kScript) {
-        const auto& script = static_cast<const ScriptNode&>(node);
-        return script.hasSub && !script.hasSup;
-    }
-    if (node.tag() == Node::kFrac)
-        return static_cast<const FracNode&>(node).slashed;
-    if (node.tag() != Node::kChar)
-        return node.tag() == Node::kBigOp || node.tag() == Node::kIntegral ||
-               node.tag() == Node::kGroup || node.tag() == Node::kMathbf;
+/* An apostrophe written without \text, \mathbf or the like around it. */
+static bool is_bare_apostrophe(const Node& node) {
+    if (node.tag() != Node::kChar) return false;
     const auto& ch = static_cast<const CharNode&>(node);
-    const int typeface = ch.typeface;
-    if (is_operator_sign(node)) return true;
-    if (typeface == TF_VECTOR) return ch.charCode != ' ';
-    return typeface == TF_TEXT || typeface == TF_FUNCTION ||
-           math_alphabet_command(typeface) != nullptr;
+    return ch.charCode == '\'' && ch.typeface != TF_TEXT &&
+           ch.typeface != TF_FUNCTION && ch.typeface != TF_VECTOR &&
+           !math_alphabet_command(ch.typeface);
 }
 
 void LaTeXEmitter::emitSequence(const NodeList& list, size_t first,
@@ -445,7 +426,7 @@ void LaTeXEmitter::emitSequence(const NodeList& list, size_t first,
         alphabetTypeface = -1;
     };
 
-    bool afterGroup = false;    /* only apostrophes since a braced group */
+    bool afterAtom = false;     /* a bare apostrophe would be its prime */
     const Node* previous = nullptr;
     size_t edge = 0;
     for (size_t i = 0; i < nodes.size(); ++i) {
@@ -456,9 +437,7 @@ void LaTeXEmitter::emitSequence(const NodeList& list, size_t first,
             flushFunc();
             flushAlphabet();
         }
-        afterGroup = previous && (reads_as_group(*previous) ||
-            (afterGroup && previous->tag() == Node::kChar &&
-             static_cast<const CharNode*>(previous)->charCode == '\''));
+        afterAtom = previous && (afterAtom || !is_bare_apostrophe(*previous));
         previous = child;
         if (child->tag() == Node::kChar) {
             auto* ch = static_cast<const CharNode*>(child);
@@ -479,10 +458,9 @@ void LaTeXEmitter::emitSequence(const NodeList& list, size_t first,
                 flushFunc();
                 if (alphabetTypeface != ch->typeface) flushAlphabet();
                 alphabetTypeface = ch->typeface;
-                /* After \text{\textasciitilde} an apostrophe would be read as
-                 * a prime on that group. */
-                if (ch->charCode == '\'' && !alphabetBuf.empty() &&
-                    alphabetBuf.back() == '}')
+                /* Inside the wrapper, too, a bare one is a prime. */
+                if (ch->charCode == '\'' &&
+                    alphabetBuf.find_first_not_of('\'') != std::string::npos)
                     alphabetBuf += "{'}";
                 else
                     append_math_char(alphabetBuf, ch->charCode);
@@ -502,9 +480,9 @@ void LaTeXEmitter::emitSequence(const NodeList& list, size_t first,
         }
         const size_t start = out.size();
         emitNode(child, out);
-        /* Apostrophes right after a group would be read as primes on that
-         * group; braces of their own keep them the siblings they are. */
-        if (afterGroup && start < out.size() && out[start] == '\'')
+        /* A bare apostrophe is read as a prime on what precedes it; braces of
+         * its own keep it the separate character it is. */
+        if (afterAtom && start < out.size() && out[start] == '\'')
             out.replace(start, 1, "{'}");
     }
     flushText();

@@ -151,6 +151,12 @@ private:
         return result;
     }
 
+    std::string primed(const std::string& base, int count) {
+        std::string marks;
+        for (int i = 0; i < count; ++i) marks += element("mo", "&#x2032;");
+        return element("msup", base + element("mrow", marks));
+    }
+
     std::string apply_embell(const std::string& base, Embellishment embell) {
         const char* mark = nullptr;
         bool under = false;
@@ -171,11 +177,11 @@ private:
         case EM_OBAR: mark = "&#x00AF;"; break;
         case EM_FROWN: mark = "&#x2322;"; break;
         case EM_SMILE: mark = "&#x2323;"; break;
-        /* The prime family is a suffix, not something to put over the base. */
-        case EM_PRIME: return base + element("mo", "&#x2032;");
-        case EM_DPRIME: return base + element("mo", "&#x2033;");
+        /* The prime family is a superscript, as x^{\prime} is in TeX. */
+        case EM_PRIME: return primed(base, 1);
+        case EM_DPRIME: return primed(base, 2);
         case EM_BPRIME:
-        case EM_TPRIME: return base + element("mo", "&#x2034;");
+        case EM_TPRIME: return primed(base, 3);
         /* No default, deliberately: /W4 /WX turns a new embellishment that
          * nobody mapped into C4062 at compile time. `default: return base`
          * dropped the decoration silently instead, so an equation pasted into

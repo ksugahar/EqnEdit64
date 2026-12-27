@@ -258,6 +258,15 @@ uint32_t operator_code(const std::string& command) {
     return 0;
 }
 
+/* \oiint needs the esint package and \oiiint one that replaces the math
+ * font, so a sign the editor writes itself is drawn from standard TeX. */
+std::string drawn_operator_sign(uint32_t code) {
+    if (code == 0x222F) return "\\mathord{\\bigcirc\\mkern-23mu\\iint}";
+    if (code == 0x2230) return "\\mathord{\\bigcirc\\mkern-27mu\\iiint}";
+    const char* command = operator_command(code);
+    return command ? "\\mathord{" + std::string(command) + "}" : "";
+}
+
 bool is_operator_sign(const Node& node) {
     return node.tag() == Node::kChar &&
            static_cast<const CharNode&>(node).latex.rfind("\\mathord{", 0) == 0;

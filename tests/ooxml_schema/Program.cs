@@ -20,8 +20,8 @@ foreach (var fixture in regressions)
     copy["id"] = "315-" + copy["id"]!.GetValue<string>();
     corpus.Add(copy);
 }
-if (corpus.Count != 89 || corpus.Select(n => n!["id"]!.GetValue<string>()).Distinct().Count() != 89)
-    throw new InvalidDataException("Expected 89 unique native corpus fixtures");
+if (corpus.Count != 92 || corpus.Select(n => n!["id"]!.GetValue<string>()).Distinct().Count() != 92)
+    throw new InvalidDataException("Expected 92 unique native corpus fixtures");
 
 int fragments = 0;
 int drawingPropertyLimitations = 0;
@@ -73,9 +73,9 @@ try
             throw new InvalidDataException(item["id"] + ": " + string.Join("; ", structuralErrors.Select(e => e.Description)));
         fragments++;
     }
-    if (fragments != 86 || report["covered"]?.GetValue<int>() != 86 ||
+    if (fragments != 89 || report["covered"]?.GetValue<int>() != 89 ||
         report["rejected"]?.GetValue<int>() != 3)
-        throw new InvalidDataException("Expected 86 validated fragments and 3 rejected fixtures");
+        throw new InvalidDataException("Expected 89 validated fragments and 3 rejected fixtures");
     report["schema_validation"] = new JsonObject
     {
         ["math_structure_fragments"] = fragments,
