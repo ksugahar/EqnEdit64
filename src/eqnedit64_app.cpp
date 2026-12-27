@@ -2167,7 +2167,9 @@ const wchar_t* shortcut_help_text() {
         L"Ctrl+Alt++ 拡大   Ctrl+Shift+- 縮小   Ctrl+Shift+0 ズームを戻す\n"
         L"Ctrl+Shift+8 編集記号   Ctrl+Z 元に戻す   Ctrl+Y やり直し\n"
         L"Ctrl+Alt+C Google スライド用コピー（300 dpi / 24 pt）\n"
-        L"Tab / Shift+Tab 枠移動   Esc 外へ出る   Enter 改行   & 整列位置\n"
+        L"Tab / Shift+Tab 枠移動   ← → ↑ ↓ 移動   Home End 枠の端へ\n"
+        L"Backspace 前を削除   Delete 後ろを削除   Esc 外へ出る\n"
+        L"Enter 改行   & 整列位置\n"
         L"F12 問題目印\n\n"
         L"パレットを使うと、対応するTeXと次回のキーを表示します。";
 }
@@ -2197,7 +2199,15 @@ void register_palette_items() {
         }
 }
 
+/* Any other operation ends a half-typed Ctrl+T/K/G/B shortcut. */
+void cancel_shortcut_prefix(const char* reason) {
+    if (!g.shortcutPrefix) return;
+    debug_event("shortcut.prefix.cancel", reason);
+    g.shortcutPrefix = 0;
+}
+
 void handle_command(UINT id, bool fromAccelerator = false) {
+    cancel_shortcut_prefix("command");
     /* Bracketing every command is what lets the watchdog tell a busy handler
      * from an idle loop, and puts "which press froze it" in the flight log as
      * its final line. */
@@ -3274,15 +3284,27 @@ char sequence_key(WPARAM key, bool shift) {
     }
 }
 
+/* TranslateMessage has already queued the character of the key being handled.
+ * The second key of a shortcut is a command, not text, so that character must
+ * not follow it into the equation. */
+void drop_translated_character() {
+    MSG pending{};
+    while (PeekMessageW(&pending, g.canvas, WM_CHAR, WM_DEADCHAR, PM_REMOVE)) {}
+    while (PeekMessageW(&pending, g.canvas, WM_SYSCHAR, WM_SYSDEADCHAR,
+                        PM_REMOVE)) {}
+}
+
 LRESULT canvas_keydown(WPARAM key) {
     bool ctrl = key_ctrl(), shift = key_shift(), alt = key_alt();
     if (g.shortcutPrefix) {
-        /* A modifier arrives as its own key press before the key it modifies.
-         * It must not use up the prefix: Shift+E, a capital Greek letter and
-         * '<' or '|' all start with Shift. */
-        if (key == VK_SHIFT || key == VK_CONTROL || key == VK_MENU) return 0;
+        /* Shift arrives as its own key press before the key it modifies.  It
+         * must not use up the prefix: Shift+E, a capital Greek letter and '<'
+         * or '|' all start with it.  Ctrl and Alt start another operation, so
+         * they do end the prefix. */
+        if (key == VK_SHIFT) return 0;
         const char prefix = g.shortcutPrefix;
         g.shortcutPrefix = 0;
+        drop_translated_character();
         if (key == VK_ESCAPE) {
             update_status(L"ショートカット入力を取り消しました");
             debug_event("shortcut.prefix.cancel", std::string(1, prefix));
@@ -3297,6 +3319,10 @@ LRESULT canvas_keydown(WPARAM key) {
         const auto* binding = semanticKey
             ? eqnedit::Equation::resolve_sequence(prefix, semanticKey, sequenceShift)
             : nullptr;
+        /* On a Japanese keyboard Shift and '-' type '=', which only Ctrl+K
+         * uses; after Ctrl+T that key stays the underline. */
+        if (!binding && key == VK_OEM_MINUS && shift)
+            binding = eqnedit::Equation::resolve_sequence(prefix, '_', false);
         if (binding) {
             dispatch_model(binding->command);
             debug_event("shortcut.sequence",
@@ -3649,10 +3675,7 @@ LRESULT CALLBACK CanvasProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             InvalidateRect(hwnd, nullptr, FALSE);
             debug_event("focus.canvas"); return 0;
         case WM_KILLFOCUS:
-            if (g.shortcutPrefix) {
-                debug_event("shortcut.prefix.cancel", "focus changed");
-                g.shortcutPrefix = 0;
-            }
+            cancel_shortcut_prefix("focus changed");
             g.pendingHighSurrogate = 0;
             g.imeComposing = false;
             InvalidateRect(hwnd, nullptr, FALSE);
@@ -3680,6 +3703,7 @@ LRESULT CALLBACK CanvasProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         case WM_LBUTTONDOWN: {
             SetFocus(hwnd);
+            cancel_shortcut_prefix("mouse");
             double x = (GET_X_LPARAM(lp) - g.renderLeft) / g.renderScale;
             double y = (GET_Y_LPARAM(lp) - g.renderTop) / g.renderScale;
             if ((wp & MK_CONTROL) || key_ctrl()) {
@@ -4294,6 +4318,7 @@ LRESULT CALLBACK MainProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         case WM_ENTERMENULOOP:
+            cancel_shortcut_prefix("menu");
             flight_note("menu.open"); flight.inCommand.store(true); break;
         case WM_EXITMENULOOP:
             flight_note("menu.close"); flight.inCommand.store(false); break;
@@ -6579,13 +6604,61 @@ int ui_interaction_test() {
             return 236;
     }
 
+    /* The same keys through TranslateMessage, as the message loop sends them:
+     * the character it queues must not follow the command into the equation,
+     * nor follow an unregistered key. */
+    auto typed = [](WPARAM key) {
+        g.testModifiers = kTestKeysActive;
+        MSG down{};
+        down.hwnd = g.canvas;
+        down.message = WM_KEYDOWN;
+        down.wParam = key;
+        down.lParam = LPARAM(1 | (MapVirtualKeyW(UINT(key), MAPVK_VK_TO_VSC) << 16));
+        TranslateMessage(&down);
+        DispatchMessageW(&down);
+        MSG character{};
+        while (PeekMessageW(&character, g.canvas, WM_CHAR, WM_CHAR, PM_REMOVE))
+            DispatchMessageW(&character);
+        g.testModifiers = 0;
+    };
+    const struct { char prefix; char key; const char* command; } kTypedKeys[] = {
+        {'K', 'P', "symbol.\\pm"}, {'K', 'U', "symbol.\\cup"},
+        {'K', 'I', "symbol.\\infty"}, {'T', 'F', "template.frac"},
+        {'G', 'A', "symbol.\\alpha"}, {'T', 'Z', nullptr},
+    };
+    g.equation.load_latex("");
+    typed('P');
+    if (g.equation.latex() != "p") return 250;   /* this path does type text */
+    for (const auto& item : kTypedKeys) {
+        eqnedit::Equation expected;
+        if (item.command) expected.command(item.command);
+        g.equation.load_latex("");
+        chord(WPARAM(item.prefix), kTestCtrl);
+        typed(WPARAM(item.key));
+        if (g.equation.latex() != expected.latex()) return 251;
+    }
+
+    /* A command, a click or another Ctrl press ends a half-typed shortcut. */
+    chord('K', kTestCtrl);
+    handle_command(ID_VIEW_ZOOM_RESET);
+    if (g.shortcutPrefix != 0) return 252;
+    chord('K', kTestCtrl);
+    SendMessageW(g.main, WM_ENTERMENULOOP, FALSE, 0);
+    if (g.shortcutPrefix != 0) return 253;
+    chord('K', kTestCtrl);
+    chord(VK_CONTROL, kTestCtrl);
+    if (g.shortcutPrefix != 0) return 254;
+    g.equation.load_latex("x");
+    chord('T', kTestCtrl);
+    chord(VK_OEM_MINUS, kTestShift);
+    if (g.equation.latex().find("\\underline") == std::string::npos) return 255;
+
     /* F1 names every declared shortcut under its own heading. */
     {
         const std::wstring help = shortcut_help_text();
         for (const auto& binding : eqnedit::Equation::shortcuts()) {
             const std::wstring chordName = wide_utf8(binding.chord);
-            if (chordName.rfind(L"Ctrl+", 0) != 0 ||
-                chordName.find(L", ") != std::wstring::npos) continue;
+            if (chordName.find(L", ") != std::wstring::npos) continue;
             std::wstring shown = chordName;
             const std::pair<const wchar_t*, const wchar_t*> arrows[] = {
                 {L"Down", L"↓"}, {L"Up", L"↑"}, {L"Right", L"→"}, {L"Left", L"←"}};

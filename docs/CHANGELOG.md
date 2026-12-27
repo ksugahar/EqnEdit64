@@ -4,6 +4,8 @@
 
 - Ctrl+U inserts a sum. After Ctrl+K, `P` `N` `=` `~` `.` `U` and `Shift+U` insert ±, ∇, ≠, ≈, ⋅, ∪ and ∩. No existing key changed.
 - Pressing Shift after Ctrl+T, Ctrl+K, Ctrl+G or Ctrl+B no longer cancels the shortcut, so `Shift+E`, capital Greek letters, `<` and `|` work as documented.
+- The second key of such a shortcut no longer also types its own letter, as in Ctrl+T then `F` leaving an `f` in the fraction.
+- A menu command, a file shortcut or a mouse click ends a half-typed shortcut, so it cannot act on the next key or in a new document.
 - The F1 list names every shortcut, including the matrix, contour integral, vector arrow, dot and view keys it left out.
 
 ## 3.1.10
