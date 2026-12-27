@@ -1,6 +1,6 @@
 # EqnEdit64
 
-Source version: **3.1.11**.
+Source version: **3.1.12**.
 EqnEdit64 is a portable Windows TeX equation editor with native, Python and Web interfaces.
 
 ## Build and use
