@@ -7,6 +7,7 @@
 - Apostrophes typed after a sum, an integral, a function name, text or a coloured or styled group stay separate characters after save and reopen.
 - Nested `{}^a/{...}` input is read in time proportional to its length.
 - Loading, pasting and reopening share one nesting limit, counted on the structure of the equation, so everything that is accepted can be saved and opened again.
+- Bold digits and signs, as in `\mathbf{0}` and `\mathbf{=}`, stay bold after save and reopen, and bold `\%`, `\{` and the like are saved as valid TeX.
 - Grouped sums and integrals keep their own bodies when the braces around them are not saved.
 - Enter and Tab are refused when the added rows would nest an equation too deeply to be opened again.
 - Office output keeps a smile above its base and the slash of a slash fraction.

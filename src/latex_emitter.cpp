@@ -294,18 +294,23 @@ void LaTeXEmitter::emitLine(const LineNode& line, std::string& out) {
 /* A bare group is written without its braces, so its content stands beside
  * the group's neighbours.  Decide everything that depends on a neighbour --
  * where an operator body ends, what an apostrophe or a slash belongs to --
- * on the sequence as it will be written. */
+ * on the sequence as it will be written.  `edges` holds the positions where a
+ * group began or ended: \sin\cos and \text{a }\text{ b} are separate words
+ * and must not be collected into one run. */
 static void append_written_nodes(const NodeList& nodes, size_t first,
                                  size_t last,
-                                 std::vector<const Node*>& written) {
+                                 std::vector<const Node*>& written,
+                                 std::vector<size_t>& edges) {
     for (size_t i = first; i < last; ++i) {
         const Node* node = nodes[i].get();
         if (!node) continue;
         if (node->tag() != Node::kLine) { written.push_back(node); continue; }
         const auto& line = static_cast<const LineNode&>(*node);
-        if (!line.isNull)
-            append_written_nodes(line.children, 0, line.children.size(),
-                                 written);
+        if (line.isNull) continue;
+        edges.push_back(written.size());
+        append_written_nodes(line.children, 0, line.children.size(),
+                             written, edges);
+        edges.push_back(written.size());
     }
 }
 
@@ -318,10 +323,7 @@ static bool reads_as_group(const Node& node) {
                node.tag() == Node::kGroup || node.tag() == Node::kMathbf;
     const auto& ch = static_cast<const CharNode&>(node);
     const int typeface = ch.typeface;
-    /* emitChar writes bold digits and ASCII signs without \mathbf. */
-    if (typeface == TF_VECTOR)
-        return ch.charCode >= 0x7F || (ch.charCode < 0x7F &&
-               std::isalpha(static_cast<unsigned char>(ch.charCode)));
+    if (typeface == TF_VECTOR) return ch.charCode != ' ';
     return typeface == TF_TEXT || typeface == TF_FUNCTION ||
            math_alphabet_command(typeface) != nullptr;
 }
@@ -331,7 +333,8 @@ void LaTeXEmitter::emitSequence(const NodeList& list, size_t first,
     first = std::min(first, list.size());
     last = std::min(last, list.size());
     std::vector<const Node*> nodes;
-    append_written_nodes(list, first, last, nodes);
+    std::vector<size_t> edges;      /* ascending */
+    append_written_nodes(list, first, last, nodes, edges);
     /* Output phase with text/function/math-alphabet grouping.
      * Consecutive TF_TEXT chars → \text{...}
      * Consecutive TF_FUNCTION chars → \sin, \cos, \operatorname{...}
@@ -394,8 +397,15 @@ void LaTeXEmitter::emitSequence(const NodeList& list, size_t first,
 
     bool afterGroup = false;    /* only apostrophes since a braced group */
     const Node* previous = nullptr;
+    size_t edge = 0;
     for (size_t i = 0; i < nodes.size(); ++i) {
         const Node* child = nodes[i];
+        if (edge < edges.size() && edges[edge] <= i) {
+            while (edge < edges.size() && edges[edge] <= i) ++edge;
+            flushText();
+            flushFunc();
+            flushAlphabet();
+        }
         afterGroup = previous && (reads_as_group(*previous) ||
             (afterGroup && previous->tag() == Node::kChar &&
              static_cast<const CharNode*>(previous)->charCode == '\''));
@@ -599,12 +609,12 @@ void LaTeXEmitter::emitChar(const CharNode& ch, std::string& out) {
     }
     /* Vector (bold) */
     else if (tf == TF_VECTOR) {
-        if ((code >= 'A' && code <= 'Z') || (code >= 'a' && code <= 'z')) {
+        if (code == ' ') {
+            out += ' ';     /* ignored in math; an empty wrapper says nothing */
+        } else if (code > 0x20 && code < 0x7F) {
             out += "\\mathbf{";
-            out += (char)code;
+            append_math_char(out, code);
             out += '}';
-        } else if (code >= 0x20 && code < 0x7F) {
-            out += (char)code;
         } else {
             out += "\\mathbf{";
             const char* s = code <= 0xFFFF

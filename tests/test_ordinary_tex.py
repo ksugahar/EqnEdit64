@@ -11,6 +11,7 @@ out by hand for that reason.
 """
 from __future__ import annotations
 
+import re
 import sys
 import time
 from pathlib import Path
@@ -201,8 +202,61 @@ def main() -> int:
                    f"{marks!r} typed after {before!r}")
             expect(again.caret_stops(), typed.caret_stops(),
                    f"structure of {marks!r} typed after {before!r}")
-    first = load(r"\mathbf{2}{'}").latex()
-    expect(load(first).latex(), first, "second save of a bold digit and mark")
+    # Words of their own stay words of their own.
+    def ungrouped(source: str) -> str:
+        return re.sub(r"</?mrow/?>", "", tex_to_mathml(source))
+
+    for source in (r"\sin\cos x", r"\operatorname{sin}\operatorname{h}x",
+                   r"\operatorname{li}\operatorname{m}x", r"\sin{\cos}x",
+                   r"{\sin}{\cos}x", r"\text{a }\text{ b}",
+                   r"\mathrm{x}\mathrm{y}", r"\mathit{x}\mathit{y}",
+                   r"\sum{\sin}\cos", r"\log\sin'"):
+        words = load(source)
+        for saved in (words.latex(), words.select_all() and
+                      words.selection_latex()):
+            # Bare braces are not saved, so rows that only group may differ.
+            expect(ungrouped(saved) == ungrouped(source), True,
+                   f"meaning of {source!r} saved as {saved!r}")
+            if "{\\" not in source:
+                expect(load(saved).caret_stops(), words.caret_stops(),
+                       f"structure of {source!r} saved as {saved!r}")
+
+    # Also when the second word was typed beside a word that was read.
+    typed = load(r"\text{a }")
+    typed.move_end()
+    typed.insert_styled_text(" b", "text")
+    expect(load(typed.latex()).latex(), typed.latex(), "two texts, one typed")
+    expect(tex_to_mathml(typed.latex()).count("<mspace") +
+           tex_to_mathml(typed.latex()).count("<mtext"), 4,
+           "both spaces of two texts, one typed")
+
+    # Bold is kept on every character, not only on letters.
+    for inner in [chr(c) for c in range(0x21, 0x7F)
+                  if chr(c) not in "\\{}%#$_&^~"] + [
+                      r"\{", r"\}", r"\%", r"\#", r"\$", r"\_", r"\&",
+                      "0.5", "-1", "x=2", "12'"]:
+        for source in (rf"\mathbf{{{inner}}}", rf"a\mathbf{{{inner}}}^2",
+                       rf"\mathbf{{{inner}}}{{'}}b"):
+            saved = load(source).latex()
+            expect(load(saved).latex(), saved, f"second save of {source!r}")
+            # Each character is saved in a wrapper of its own, and a styled
+            # script base in braces of its own.
+            if "^2" not in source and len(inner.lstrip("\\")) == 1:
+                expect(load(saved).caret_stops(), load(source).caret_stops(),
+                       f"structure of saved {source!r}")
+            expect(tex_to_mathml(saved).count('"bold"'),
+                   tex_to_mathml(source).count('"bold"'),
+                   f"bold characters of saved {source!r}")
+            expect(tex_to_mathml(source).count('"bold"') > 0, True,
+                   f"bold in {source!r}")
+    expect(compact(load(r"\mathbf{12}").latex()), r"\mathbf{1}\mathbf{2}",
+           "bold number")
+    typed = Equation()
+    typed.insert_text("x=2")
+    typed.select_all()
+    typed.restyle_selection("vector")
+    expect(compact(typed.latex()), r"\mathbf{x}\mathbf{=}\mathbf{2}",
+           "bold applied to a selection")
     many = load(r"{\sum x}" * (MAX_NESTING_DEPTH + 1))
     expect(Equation().load_latex(many.latex()), True,
            "reopening more grouped sums than there are levels")
