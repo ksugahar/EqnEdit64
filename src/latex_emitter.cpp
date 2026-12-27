@@ -233,6 +233,10 @@ static void append_function_char(std::string& out, uint32_t cp) {
     case '~':  out += "\\text{\\textasciitilde}"; return;
     default: break;
     }
+    if (const char* op = operator_command(cp)) {
+        out += "\\mathord{"; out += op; out += '}';
+        return;
+    }
     const char* symbol = cp <= 0xFFFF
         ? map_lookup(UNICODE_MAP, UNICODE_MAP_N, uint16_t(cp)) : nullptr;
     if (symbol && !std::strncmp(symbol, "\\mathbb", 7)) out += symbol;
@@ -361,6 +365,7 @@ static bool reads_as_group(const Node& node) {
                node.tag() == Node::kGroup || node.tag() == Node::kMathbf;
     const auto& ch = static_cast<const CharNode&>(node);
     const int typeface = ch.typeface;
+    if (is_operator_sign(node)) return true;
     if (typeface == TF_VECTOR) return ch.charCode != ' ';
     return typeface == TF_TEXT || typeface == TF_FUNCTION ||
            math_alphabet_command(typeface) != nullptr;
@@ -835,12 +840,18 @@ static bool is_single_tex_atom(const std::string& s) {
     return i == s.size();
 }
 
+/* Empty groups beside the operator are not written, so they do not count. */
 static bool is_script_greedy_operator(const NodeList& nodes) {
-    if (nodes.size() != 1) return false;
-    const auto tag = nodes.front()->tag();
-    if (tag == Node::kLine)
-        return is_script_greedy_operator(static_cast<const LineNode&>(*nodes.front()).children);
-    return tag == Node::kLim || tag == Node::kBigOp || tag == Node::kIntegral;
+    for (const auto& node : nodes) {
+        if (!node) continue;
+        const auto tag = node->tag();
+        if (tag == Node::kLim || tag == Node::kBigOp || tag == Node::kIntegral)
+            return true;
+        if (tag == Node::kLine && is_script_greedy_operator(
+                static_cast<const LineNode&>(*node).children))
+            return true;
+    }
+    return false;
 }
 
 /* One to three \prime commands and nothing else. */

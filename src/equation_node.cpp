@@ -257,6 +257,11 @@ uint32_t operator_code(const std::string& command) {
     return 0;
 }
 
+bool is_operator_sign(const Node& node) {
+    return node.tag() == Node::kChar &&
+           static_cast<const CharNode&>(node).latex.rfind("\\mathord{", 0) == 0;
+}
+
 const char* operator_command(uint32_t code) {
     for (const auto& sign : kOperatorSigns)
         if (code == sign.code) return sign.command;

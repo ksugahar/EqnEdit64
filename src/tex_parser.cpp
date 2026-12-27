@@ -414,7 +414,8 @@ private:
          * into a+b', and a^2{}' into an invalid double superscript. */
         skip_space();
         const bool groupedPrime = literalSpaceDepth_ == 0 &&
-                                  (base->tag() == Node::kLine || base->tag() == Node::kGroup) && peek() == '\'';
+                                  (base->tag() == Node::kLine || base->tag() == Node::kGroup ||
+                                   is_operator_sign(*base)) && peek() == '\'';
         if (groupedPrime) {
             sc = std::make_unique<ScriptNode>();
             set_script_base(*sc, std::move(base));

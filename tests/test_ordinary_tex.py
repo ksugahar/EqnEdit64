@@ -341,9 +341,30 @@ def main() -> int:
                 expect(again.latex(), saved, "second save of " + name)
                 expect(glyphs(again), glyphs(typed), "glyphs of " + name)
                 if text == sign and (style != "function" or
-                                     spelling.startswith((r"\text{", r"\mathbb"))):
+                                     spelling.startswith(
+                                         (r"\text{", r"\mathbb", r"\mathord"))):
                     expect(compact(saved), "\\%s{%s}" % (command, spelling),
                            "spelling of " + name)
+    # The braces of \\mathord take a prime or a script as any group does.
+    for source, plain in ((r"\mathord{\int}'_i", r"\mathord{\int}_i^{\prime}"),
+                          (r"\mathord{\sum}'", r"\mathord{\sum}^{\prime}"),
+                          (r"\mathord{\int}''x",
+                           r"\mathord{\int}^{\prime\prime}x"),
+                          (r"\mathbf{\mathord{\int}'}",
+                           r"\mathbf{\mathord{\int}^{\prime}}")):
+        same = lambda tex: re.sub(r"</?mrow/?>", "", tex_to_mathml(tex))
+        expect(same(source), same(plain), f"prime of {source!r}")
+        expect(same(load(source).latex()), same(source), f"save of {source!r}")
+        expect(load(load(source).latex()).latex(), load(source).latex(),
+               f"second save of {source!r}")
+    for source in (r"{\sum{}{}}_i", r"{{\sum}{}}_i", r"\text{\sum{}{}}_i",
+                   r"{\int{}{}}^2", r"{\lim{}{}}_i"):
+        expect(same(load(source).latex()), same(source),
+               f"scripts beside {source!r}")
+    apart = load(r"\mathord{\int}")
+    apart.insert_text("'")
+    expect(glyphs(load(apart.latex())), glyphs(apart),
+           "an apostrophe typed after an operator sign")
     for source in (r"\mathord{\int}x", r"a\mathord{ \sum }_{i}b"):
         sign = load(source)
         expect(load(sign.latex()).latex(), sign.latex(),

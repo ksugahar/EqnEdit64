@@ -40,6 +40,9 @@ std::vector<NodeList*> node_slots(Node& n);
 uint32_t operator_code(const std::string& command);
 const char* operator_command(uint32_t code);
 
+/* The sign \mathord{\int} as read from TeX; its braces take a prime. */
+bool is_operator_sign(const Node& node);
+
 /* Structural levels below a list or a node. */
 int list_nesting(NodeList& list);
 int node_nesting(Node& node);

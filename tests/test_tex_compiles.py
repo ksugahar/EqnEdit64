@@ -78,7 +78,7 @@ def pieces():
           for sign in ("x^~\\y", "\u00b1\u00d7\u00f7\u00ac", "\u00e9\u00fc\u00e7",
                        "\u211d\u2102")),
         *(("%s styled %s" % (style, ascii(sign)), typed(sign, style))
-          for style in ("vector", "roman", "italic")
+          for style in ("vector", "roman", "italic", "function")
           for sign in ("\u222b\u2211\u220f",)),
         ("alphabet mathsf", r"\mathsf{x}"),
         ("alphabet mathtt", r"\mathtt{x}"),
