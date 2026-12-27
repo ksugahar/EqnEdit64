@@ -115,12 +115,8 @@ std::vector<NodeList*> node_slots(Node& n) {
     }
 }
 
-namespace {
-
-constexpr const char* kDepthError = "maximum-nesting-depth";
-
-int node_nesting(Node& node);
-
+/* Count structural containers below a slot.  LineNode is only a list wrapper;
+ * every other node with slots consumes one level of the nesting limit. */
 int list_nesting(NodeList& list) {
     int deepest = 0;
     for (auto& child : list)
@@ -128,8 +124,6 @@ int list_nesting(NodeList& list) {
     return deepest;
 }
 
-/* Count structural containers below a slot.  LineNode is only a list wrapper;
- * every other node with slots consumes one level of the parser/editor limit. */
 int node_nesting(Node& node) {
     const std::vector<NodeList*> slots = node_slots(node);
     if (slots.empty()) return 0;
@@ -138,6 +132,25 @@ int node_nesting(Node& node) {
         if (slot) deepest = std::max(deepest, list_nesting(*slot));
     return (node.tag() == Node::kLine) ? deepest : 1 + deepest;
 }
+
+void limit_nesting(NodeList& list, int levels) {
+    for (size_t i = 0; i < list.size();) {
+        if (!list[i]) { ++i; continue; }
+        const std::vector<NodeList*> slots = node_slots(*list[i]);
+        const int below = levels - (list[i]->tag() == Node::kLine ? 0 : 1);
+        if (!slots.empty() && below < 0) {
+            list.erase(list.begin() + i);
+            continue;
+        }
+        for (NodeList* slot : slots)
+            if (slot) limit_nesting(*slot, below);
+        ++i;
+    }
+}
+
+namespace {
+
+constexpr const char* kDepthError = "maximum-nesting-depth";
 
 bool matrix_template_dimensions(const std::string& kind,
                                 int* rows, int* cols) {

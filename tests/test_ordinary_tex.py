@@ -107,6 +107,50 @@ def main() -> int:
             if count == MAX_NESTING_DEPTH - 4:
                 expect(opened, True, f"{count} x {operator!r} in an index")
 
+    # Whatever is accepted can be saved and read again, at every depth.  The
+    # groups that only belong to the spelling must not use up levels.
+    half = MAX_NESTING_DEPTH // 2
+    for opening, closing, levels in (
+            (r"\sum{", "}^2", 2), (r"\int{", "}_i", 2),
+            (r"\sqrt[{", "}]{y}", 1), (r"{\color{red}", "}", 1),
+            (r"\sqrt{", "}", 1), (r"{}^{", "}/{}_{b}", 1)):
+        for wrap in ("%s", r"\sqrt[%s]{y}", r"\frac{%s}{b}"):
+            limit = (MAX_NESTING_DEPTH - (wrap != "%s")) // levels
+            for count in (half - 1, half, half + 1, limit - 1, limit,
+                          limit + 1):
+                source = wrap % (opening * count + "x" + closing * count)
+                name = f"{count} x {opening!r} in {wrap!r}"
+                equation = Equation()
+                opened = equation.load_latex(source)
+                expect(opened, count <= limit, f"load of {name}")
+                expect(Equation().insert_latex(source), opened,
+                       f"paste of {name}")
+                if opened:
+                    again = Equation()
+                    expect(again.load_latex(equation.latex()), True,
+                           f"reopening {name}")
+                    expect(again.latex() == equation.latex(), True,
+                           f"second save of {name}")
+
+    # The same for everything the editor itself can nest, with marks that
+    # need a group of their own in the innermost slot.
+    for kind in Equation.templates():
+        nested = Equation()
+        while nested.insert_template(kind):
+            pass
+        if nested.caret().count("/") < half - 2:
+            continue                # does not nest in its first slot
+        for mark in ("x", r"\prime", r"\frown", "]"):
+            nested.insert_latex(mark)
+            again = Equation()
+            opened = again.load_latex(nested.latex())
+            expect(opened, True, f"reopening {kind} nested to the limit "
+                   f"around {mark!r}")
+            if opened:
+                expect(again.latex() == nested.latex(), True,
+                       f"second save of nested {kind} around {mark!r}")
+            nested.undo()
+
     # An overset accent stays above its base in both MathML forms.
     for symbol, code in ((r"\smile", "2323"), (r"\frown", "2322")):
         for convert in (tex_to_mathml, tex_to_office_mathml_fragment):
@@ -171,6 +215,16 @@ def main() -> int:
             equation.move_out()
         return equation
 
+    def apostrophes_after_body(kind: str, count: int) -> Equation:
+        equation = Equation()
+        equation.insert_template(kind)
+        equation.next_slot()
+        equation.next_slot()
+        equation.insert_text("x")
+        equation.move_out()
+        equation.insert_text("'" * count + "a")
+        return equation
+
     def letter_between() -> Equation:
         equation = apostrophe_after_body(False)
         equation.backspace()
@@ -179,6 +233,9 @@ def main() -> int:
         return equation
 
     lookalikes = {
+        **{f"{count} apostrophes after {kind}":
+               apostrophes_after_body(kind, count)
+           for kind in ("sum", "int") for count in (1, 2, 3)},
         "letter between a sum and an apostrophe": letter_between(),
         "apostrophe after a sum": apostrophe_after_body(False),
         "apostrophe with a power after a sum": apostrophe_after_body(True),

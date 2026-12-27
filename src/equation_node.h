@@ -15,6 +15,12 @@ namespace eqnedit {
  * would truncate when a saved document is read back. */
 inline constexpr int kMaxNestingDepth = 200;
 
+/* The saved spelling may put one more group inside a level: a braced root
+ * index, a colour switch, a marker such as {\prime}.  Those are spelling, not
+ * structure, so the parser may recurse this far and the limit above is then
+ * applied to the tree it built. */
+inline constexpr int kMaxParserRecursion = 2 * kMaxNestingDepth + 8;
+
 /* ============================================================
  * Forward declarations
  * ============================================================ */
@@ -28,6 +34,13 @@ using NodePtr  = std::unique_ptr<Node>;
  * use this traversal so a math alphabet reaches nested fractions, scripts,
  * matrices, and decorations consistently. */
 std::vector<NodeList*> node_slots(Node& n);
+
+/* Structural levels below a list or a node. */
+int list_nesting(NodeList& list);
+int node_nesting(Node& node);
+
+/* Drop every structure that lies more than `levels` below this list. */
+void limit_nesting(NodeList& list, int levels);
 
 /* Deep copies with every field, so Undo/Redo restore the exact tree the user
  * was editing.  Restoring from emitted TeX reparsed some spellings into a

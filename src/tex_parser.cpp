@@ -260,7 +260,7 @@ private:
 
     /* `out` holds what was already read of this sequence, if anything. */
     NodeList parse_seq(Ctx ctx, NodeList out = {}) {
-        if (depth_ >= kMaxNestingDepth && !at_stop(ctx)) {
+        if (depth_ >= kMaxParserRecursion && !at_stop(ctx)) {
             /* The empty slot inside the deepest accepted template still
              * enters parse_seq once.  It consumes no structural level, so it
              * is valid; only actual content beyond the cap is rejected. */
@@ -286,9 +286,8 @@ private:
                 if (p_ == before) ++p_;        /* never spin on bad input */
                 continue;
             }
-            /* {'} after a braced body is an apostrophe outside that body. */
-            if (afterBody) unwrap_apostrophe(a);
-            afterBody = false;
+            /* Each {'} after a braced body is an apostrophe outside it. */
+            afterBody = afterBody && unwrap_apostrophe(a);
             /* A big operator takes the rest of this sequence as its body,
              * unless a braced group follows it directly: that group is the
              * whole body and the sequence goes on after it.  The emitter
@@ -548,12 +547,13 @@ private:
         out.push_back(std::move(f));
     }
 
-    static void unwrap_apostrophe(NodePtr& n) {
-        if (n->tag() != Node::kLine) return;
+    static bool unwrap_apostrophe(NodePtr& n) {
+        if (n->tag() != Node::kLine) return false;
         NodeList& inner = static_cast<LineNode&>(*n).children;
-        if (inner.size() != 1 || !is_char(inner[0], '\'')) return;
+        if (inner.size() != 1 || !is_char(inner[0], '\'')) return false;
         NodePtr mark = std::move(inner[0]);
         n = std::move(mark);
+        return true;
     }
 
     static bool unwrap_slash(NodePtr& bar) {
@@ -1360,7 +1360,14 @@ std::unique_ptr<LineNode> parse_latex(const std::string& latex,
         source = "\\begin{aligned}" + source + "\\end{aligned}";
     TexParser p(std::move(source), rejectUnsupported);
     std::unique_ptr<LineNode> root = p.parse();
-    if (depthExceeded) *depthExceeded = p.depth_exceeded();
+    bool exceeded = p.depth_exceeded();
+    if (list_nesting(root->children) > kMaxNestingDepth) {
+        /* Callers that draw or convert without asking still get a tree no
+         * deeper than the editor could have built. */
+        exceeded = true;
+        limit_nesting(root->children, kMaxNestingDepth);
+    }
+    if (depthExceeded) *depthExceeded = exceeded;
     if (error) *error = p.error();
     if (!p.error().empty()) return nullptr;
     return root;

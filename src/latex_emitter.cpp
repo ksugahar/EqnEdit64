@@ -356,13 +356,16 @@ void LaTeXEmitter::emitSequence(const NodeList& nodes, size_t first,
         alphabetTypeface = -1;
     };
 
+    bool outsideBody = false;   /* only apostrophes since an operator */
     const Node* previous = nullptr;
     for (size_t i = first; i < last; ++i) {
         const auto& child = nodes[i];
         if (!child) continue;
-        const bool afterOperator =
-            previous && (previous->tag() == Node::kBigOp ||
-                         previous->tag() == Node::kIntegral);
+        outsideBody = previous &&
+            (previous->tag() == Node::kBigOp ||
+             previous->tag() == Node::kIntegral ||
+             (outsideBody && previous->tag() == Node::kChar &&
+              static_cast<const CharNode*>(previous)->charCode == '\''));
         previous = child.get();
         if (child->tag() == Node::kChar) {
             auto* ch = static_cast<const CharNode*>(child.get());
@@ -402,9 +405,9 @@ void LaTeXEmitter::emitSequence(const NodeList& nodes, size_t first,
         }
         const size_t start = out.size();
         emitNode(child.get(), out);
-        /* An apostrophe right after a braced operator body would be read as
-         * a prime on that body; braces of its own keep it outside. */
-        if (afterOperator && start < out.size() && out[start] == '\'')
+        /* Apostrophes right after a braced operator body would be read as
+         * primes on that body; braces of their own keep them outside. */
+        if (outsideBody && start < out.size() && out[start] == '\'')
             out.replace(start, 1, "{'}");
     }
     flushText();
