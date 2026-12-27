@@ -958,8 +958,9 @@ static int aligned_beside(const NodeList& list, int index, bool* leadingEdge) {
 
 /* Rows and alignment wrap the whole equation, which adds one level to every
  * structure in it.  Only a line break replaces the selection and can extend
- * rows that are already there. */
-bool Equation::has_level_for_rows(bool lineBreak) {
+ * rows that are already there, up to the 99 of every row container.  Says why
+ * in last_error() when the nesting limit is the reason. */
+bool Equation::can_add_rows(bool lineBreak) {
     NodeList* list = nullptr;
     int first = 0, last = 0;
     NodeList selected;
@@ -973,10 +974,16 @@ bool Equation::has_level_for_rows(bool lineBreak) {
     bool leadingEdge = false;
     const int caret = std::clamp(replacing ? first : index_, 0,
                                  int(here().size()));
-    const bool fits =
-        (lineBreak && path_.empty() &&
-         aligned_beside(root_->children, caret, &leadingEdge) >= 0) ||
-        list_nesting(root_->children) < kMaxNestingDepth;
+    const int beside = lineBreak && path_.empty()
+        ? aligned_beside(root_->children, caret, &leadingEdge) : -1;
+    bool fits;
+    if (beside >= 0) {
+        fits = static_cast<const MatrixNode&>(
+            *root_->children[size_t(beside)]).rows < 99;
+    } else {
+        fits = list_nesting(root_->children) < kMaxNestingDepth;
+        if (!fits) lastError_ = kDepthError;
+    }
     if (replacing)
         list->insert(list->begin() + first,
                      std::make_move_iterator(selected.begin()),
@@ -1006,10 +1013,7 @@ bool Equation::new_line() {
          checkedMatrix->elements.size() <
              size_t(checkedMatrix->rows) * size_t(checkedMatrix->cols)))
         return false;
-    if (!checkedMatrix && !has_level_for_rows(true)) {
-        lastError_ = kDepthError;
-        return false;
-    }
+    if (!checkedMatrix && !can_add_rows(true)) return false;
 
     checkpoint("Line Break");
     if (replacing) {
@@ -1145,10 +1149,7 @@ bool Equation::alignment_tab() {
     if (!matrix_context(&depth, &matrix, &cell,
                         MatrixNode::kAlignedLayout)) {
         if (!path_.empty()) return false;
-        if (!has_level_for_rows(false)) {
-            lastError_ = kDepthError;
-            return false;
-        }
+        if (!can_add_rows(false)) return false;
         checkpoint("Alignment");
         auto aligned = std::make_unique<MatrixNode>();
         aligned->layoutKind = MatrixNode::kAlignedLayout;
@@ -1176,6 +1177,7 @@ bool Equation::alignment_tab() {
         index_ = 0; clear_selection();
         return true;
     }
+    if (matrix->cols >= 99) return false;   /* as for every row container */
 
     checkpoint("Alignment");
     matrix_context(&depth, &matrix, &cell, MatrixNode::kAlignedLayout);

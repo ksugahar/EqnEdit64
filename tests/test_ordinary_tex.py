@@ -180,6 +180,39 @@ def main() -> int:
     expect(rows.new_line(), True, "Enter beside existing rows at the limit")
     expect(Equation().load_latex(rows.latex()), True, "reopening those rows")
 
+    # A row container holds 99 rows, whichever side Enter comes from.
+    for count in (98, 99):
+        for place in ("move_home", "move_end", "inside", "selection"):
+            full = load("a" + r"\begin{aligned}" + r"\\".join(["x"] * count) +
+                        r"\end{aligned}" if place == "selection" else
+                        r"\begin{aligned}" + r"\\".join(["x"] * count) +
+                        r"\end{aligned}")
+            if place == "inside":
+                full.move_end()
+                full.move_left()
+            elif place == "selection":
+                full.move_home()
+                full.select_step_right()
+            else:
+                getattr(full, place)()
+            before = full.latex(), full.caret()
+            name = f"Enter with {count} rows, {place}"
+            expect(full.new_line(), count < 99, name)
+            expect(full.can_undo(), count < 99, f"Undo entry of {name}")
+            expect(full.latex().count(r"\\"), 98, f"rows after {name}")
+            if count == 99:
+                expect((full.latex(), full.caret()), before, f"refused {name}")
+                expect(full.last_error(), "", f"reason of {name}")
+                expect(full.has_selection(), place == "selection",
+                       f"selection after {name}")
+
+    wide = load("x")
+    while wide.latex().count("&") < 98:
+        expect(wide.alignment_tab(), True, "Tab below 99 columns")
+    before = wide.latex(), wide.caret()
+    expect(wide.alignment_tab(), False, "Tab with 99 columns")
+    expect((wide.latex(), wide.caret()), before, "refused Tab")
+
     # Bare groups are written without braces; what they hold must not run
     # into their neighbours.
     for source, wanted in (
