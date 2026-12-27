@@ -5,6 +5,7 @@
 - An apostrophe is a prime on the item before it, as in TeX: `x'_i` is `x_i^{\prime}`, and so is one typed on the canvas after a letter, a function name, a script, a fraction or a bracket. Backspace takes one prime at a time. `{'}` is a separate apostrophe.
 - `x'` is copied to PowerPoint from the Windows edition with a superscript prime, as from the Web edition.
 - A second script of the same kind, as in `x_i'^2_j`, is kept as `{}_{j}`. It was dropped to the baseline or replaced the first one.
+- A script, an accent or a line added after a typed function name takes the whole name: `sin` with a superscript is `\sin^{2}`. It took the last letter only.
 - `∯` and `∰` in a function name or a styled run are saved with standard TeX and amsmath only.
 
 ## 3.1.12

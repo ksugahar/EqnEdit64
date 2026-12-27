@@ -302,6 +302,17 @@ static bool is_prime_embell(const Node* node) {
     return type == EM_PRIME || type == EM_DPRIME || type == EM_TPRIME;
 }
 
+/* Where the item ending at list[last] starts: a function name is one item, so
+ * the square of sin is \sin^{2} and not a power of its n. */
+static size_t item_start(const NodeList& list, size_t last) {
+    const auto in_name = [&list](size_t i) {
+        return list[i] && list[i]->tag() == Node::kChar &&
+               static_cast<const CharNode&>(*list[i]).typeface == TF_FUNCTION;
+    };
+    while (last > 0 && in_name(last) && in_name(last - 1)) --last;
+    return last;
+}
+
 /* x_i^{\prime\prime}: a subscript and nothing but primes above it. */
 static bool is_scripted_prime(const Node& node) {
     if (node.tag() != Node::kScript) return false;
@@ -1680,12 +1691,7 @@ bool Equation::attach_typed_prime(NodeList& l) {
         if (ch.typeface == TF_TEXT || ch.typeface == TF_SPACE ||
             ch.charCode == '\'')
             return false;
-        /* The prime of sin' belongs to the whole name. */
-        const auto in_name = [&l](size_t i) {
-            return l[i] && l[i]->tag() == Node::kChar &&
-                   static_cast<const CharNode&>(*l[i]).typeface == TF_FUNCTION;
-        };
-        while (in_name(first) && first > 0 && in_name(first - 1)) --first;
+        first = item_start(l, first);
     }
     if (int(path_.size()) + 1 + node_nesting(before) > kMaxNestingDepth)
         return false;
@@ -2038,9 +2044,11 @@ bool Equation::insert_template(const std::string& kind) {
          * editor's Ctrl+L/Ctrl+- muscle memory.  With no preceding item they
          * remain ordinary empty templates ready for input.  Checkpoint first
          * so Undo restores the unwrapped base. */
-        wrapped.push_back(std::move(l[size_t(index_ - 1)]));
-        l.erase(l.begin() + index_ - 1);
-        --index_;
+        const size_t start = item_start(l, size_t(index_ - 1));
+        for (size_t i = start; i < size_t(index_); ++i)
+            wrapped.push_back(std::move(l[i]));
+        l.erase(l.begin() + start, l.begin() + index_);
+        index_ = int(start);
         clear_selection();
     } else if (has_selection()) {
         /* Templates without a meaningful wrapper slot (matrix/cases) replace

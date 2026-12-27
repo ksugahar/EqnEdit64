@@ -142,6 +142,26 @@ def main() -> int:
     for key in "sin'x":
         word.insert_text(key)
     expect(compact(word.latex()), r"\sin^{\prime}x", "sin'x typed")
+    # A template, too, takes the whole name and only the name.
+    for before, kind, wanted in (
+            ("sin", "sup", r"\sin^{2}"), ("asinh", "sub", None),
+            ("xsin", "sup", None), ("log", "sub", r"\log_{2}"),
+            ("sin", "prime", r"\sin^{\prime}"),
+            ("sin", "overline", r"\overline{\sin}"),
+            ("ab", "sup", "ab^{2}"), ("12", "sup", "12^{2}")):
+        word = Equation()
+        for key in before:
+            word.insert_text(key)
+        plain = compact(word.latex())
+        word.insert_template(kind)
+        if kind in ("sup", "sub"):
+            word.insert_text("2")
+        saved = word.latex()
+        if wanted is not None:
+            expect(compact(saved), wanted, f"{kind} after {before!r}")
+        expect("operatorname" in saved, "operatorname" in plain,
+               f"name kept whole in {saved!r}")
+        expect(load(saved).latex(), saved, f"second save of {saved!r}")
 
     # Closed surface and volume integral signs are drawn from standard TeX.
     for sign, code in (("oiint", "\u222f"), ("oiiint", "\u2230")):
