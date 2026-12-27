@@ -88,7 +88,11 @@ def main() -> int:
             (r"\mathord{\int}_i'", r"{\mathord{\int}}_{i}^{\prime}"),
             (r"x_i{'}", r"x_{i}{'}"),
             (r"x_i^2{'}", r"x_{i}^{2}'"),
-            (r"{}^{a}/{}_{b}{'}", r"{}^{a}/{}_{b}{'}")):
+            (r"{}^{a}/{}_{b}{'}", r"{}^{a}/{}_{b}{'}"),
+            # As saved by 3.1.11: both subscripts and the fraction survive.
+            (r"x_{i}'_{j}", r"x_{i}{'}_{j}"),
+            (r"x_{i}''_{j}", r"x_{i}{'}{'}_{j}"),
+            (r"{}^{a}/{}_{b}'", r"{}^{a}/{}_{b}{'}")):
         first = load(source)
         expect(compact(first.latex()), wanted, f"prime in {source!r}")
         again = load(first.latex())

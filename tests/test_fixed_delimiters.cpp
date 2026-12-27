@@ -94,5 +94,34 @@ int main() {
         require(latex_to_powerpoint_math(tex).find("<m:e></m:e></m:nary>") ==
                     std::string::npos,
                 "a nested operator lost its body");
+    /* What each body holds: the term inside, the rest of the row outside. */
+    auto bodies = [](const std::string& tex) {
+        const std::string math = latex_to_powerpoint_math(tex);
+        std::string seen;
+        for (size_t at = 0; at < math.size();) {
+            const size_t end = math.find('>', at);
+            const std::string tag = math.substr(at, end + 1 - at);
+            if (tag == "<m:nary>" || tag == "<m:func>") seen += '(';
+            if (tag == "</m:nary>" || tag == "</m:func>") seen += ')';
+            at = end + 1;
+            const size_t next = math.find('<', at);
+            if (tag.rfind("<m:t", 0) == 0 && tag[4] != 'y')
+                seen += math.substr(at, next - at);
+            at = next;
+            if (at == std::string::npos) break;
+        }
+        return seen;
+    };
+    for (const auto& [tex, wanted] :
+         std::vector<std::pair<std::string, std::string>>{
+             {"\\sum_i\\sum_jx+y", "(i(jx))+y"},
+             {"\\sin\\sum_ix+y", "(sin(ix))+y"},
+             {"\\sum_i(\\sum_jx+y)z=w", "(i((jx)+y)z)=w"},
+             {"\\sum_i\\sin xy", "(i(sinx)y)"}}) {
+        const std::string actual = bodies(tex);
+        if (actual != wanted)
+            throw std::runtime_error(tex + ": actual " + actual +
+                                     ", expected " + wanted);
+    }
     std::cout << "PASS: fixed delimiter commands, TeX fixed points, styled fences and canonical math text\n";
 }

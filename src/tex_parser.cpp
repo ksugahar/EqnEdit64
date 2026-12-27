@@ -432,8 +432,12 @@ private:
             skip_space();
             char c = peek();
             /* x_i' is x_i^{\prime}: the prime belongs to the base, not to a
-             * character of its own after the subscript. */
-            if (c == '\'' && literalSpaceDepth_ == 0 && sc && !sc->hasSup) {
+             * character of its own after the subscript.  Files of 3.1.11
+             * have the bare apostrophe also where it is a character with a
+             * subscript, x_{i}'_{j}, or follows a slashed fraction,
+             * {}^{a}/{}_{b}'; there it stays one. */
+            if (c == '\'' && literalSpaceDepth_ == 0 && sc && !sc->hasSup &&
+                !sc->base.empty() && !subscript_after_primes()) {
                 while (peek() == '\'') {
                     ++p_;
                     sc->sup.push_back(make_char(TF_SYMBOL, 0x2032));
@@ -443,6 +447,8 @@ private:
                 continue;
             }
             if (c != '_' && c != '^') break;
+            /* x_i'^2_j: a second subscript must not replace the first. */
+            if (c == '_' && primesRead && sc->hasSub) break;
             ++p_;
             if (!sc) {
                 sc = std::make_unique<ScriptNode>();
@@ -463,6 +469,14 @@ private:
         if (!plainSup)
             if (NodePtr primed = prime_embellishment(*sc)) return primed;
         return sc;
+    }
+
+    bool subscript_after_primes() {
+        const size_t start = p_;
+        while (peek() == '\'') { ++p_; skip_space(); }
+        const bool found = peek() == '_';
+        p_ = start;
+        return found;
     }
 
     static bool is_char(const NodePtr& n, uint32_t code) {
