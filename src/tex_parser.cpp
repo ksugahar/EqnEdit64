@@ -270,7 +270,6 @@ private:
         }
         ++depth_;
         struct Pop { int& d; ~Pop() { --d; } } pop{depth_};
-        bool afterBody = false;
         while (!at_stop(ctx)) {
             if (peek_command() == "\\color") {
                 skip_space();
@@ -286,8 +285,8 @@ private:
                 if (p_ == before) ++p_;        /* never spin on bad input */
                 continue;
             }
-            /* Each {'} after a braced body is an apostrophe outside it. */
-            afterBody = afterBody && unwrap_apostrophe(a);
+            /* {'} is an apostrophe that is no prime on what precedes it. */
+            unwrap_apostrophe(a);
             /* A big operator takes the rest of this sequence as its body,
              * unless a braced group follows it directly: that group is the
              * whole body and the sequence goes on after it.  The emitter
@@ -297,7 +296,6 @@ private:
                 NodeList start;
                 if (take_braced_body(*body, start)) {
                     out.push_back(std::move(a));
-                    afterBody = true;
                     continue;
                 }
                 *body = parse_seq(ctx, std::move(start));
@@ -547,13 +545,12 @@ private:
         out.push_back(std::move(f));
     }
 
-    static bool unwrap_apostrophe(NodePtr& n) {
-        if (n->tag() != Node::kLine) return false;
+    static void unwrap_apostrophe(NodePtr& n) {
+        if (n->tag() != Node::kLine) return;
         NodeList& inner = static_cast<LineNode&>(*n).children;
-        if (inner.size() != 1 || !is_char(inner[0], '\'')) return false;
+        if (inner.size() != 1 || !is_char(inner[0], '\'')) return;
         NodePtr mark = std::move(inner[0]);
         n = std::move(mark);
-        return true;
     }
 
     static bool unwrap_slash(NodePtr& bar) {

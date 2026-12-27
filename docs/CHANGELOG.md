@@ -4,9 +4,11 @@
 
 - A braced group with a script after a sum or an integral, as in `\sum{x}^2`, keeps its script. 3.1.9 turned the script into an ordinary character, also when it opened equations saved by 3.1.8.
 - Superscripts, oversets and slashes the author filled by hand no longer reopen as the prime, frown/smile and slash-fraction templates.
-- Apostrophes typed after a sum or an integral stay outside its body after save and reopen.
+- Apostrophes typed after a sum, an integral, a function name, text or a coloured or styled group stay separate characters after save and reopen.
 - Nested `{}^a/{...}` input is read in time proportional to its length.
 - Loading, pasting and reopening share one nesting limit, counted on the structure of the equation, so everything that is accepted can be saved and opened again.
+- Grouped sums and integrals keep their own bodies when the braces around them are not saved.
+- Enter and Tab are refused when the added rows would nest an equation too deeply to be opened again.
 - Office output keeps a smile above its base and the slash of a slash fraction.
 - Selecting inside `cases` by Ctrl-click or by dragging across cells takes the brace with the table.
 

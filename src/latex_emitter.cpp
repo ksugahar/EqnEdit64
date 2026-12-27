@@ -146,10 +146,9 @@ static const EmbellFmt EMBELL_MAP[] = {
 
 /* {}^{n}/{}_{d} is how a slash fraction is written.  The same three siblings
  * typed one by one need another spelling. */
-static bool is_slash_between_scripts(const NodeList& nodes, size_t at,
-                                     size_t first, size_t last) {
-    if (at <= first || at + 1 >= last || !nodes[at - 1] || !nodes[at] ||
-        !nodes[at + 1] || nodes[at]->tag() != Node::kChar ||
+static bool is_slash_between_scripts(const std::vector<const Node*>& nodes,
+                                     size_t at) {
+    if (at < 1 || at + 1 >= nodes.size() || nodes[at]->tag() != Node::kChar ||
         nodes[at + 1]->tag() != Node::kScript)
         return false;
     const auto& bar = static_cast<const CharNode&>(*nodes[at]);
@@ -292,10 +291,47 @@ void LaTeXEmitter::emitLine(const LineNode& line, std::string& out) {
     emitSequence(line.children, 0, line.children.size(), out);
 }
 
-void LaTeXEmitter::emitSequence(const NodeList& nodes, size_t first,
+/* A bare group is written without its braces, so its content stands beside
+ * the group's neighbours.  Decide everything that depends on a neighbour --
+ * where an operator body ends, what an apostrophe or a slash belongs to --
+ * on the sequence as it will be written. */
+static void append_written_nodes(const NodeList& nodes, size_t first,
+                                 size_t last,
+                                 std::vector<const Node*>& written) {
+    for (size_t i = first; i < last; ++i) {
+        const Node* node = nodes[i].get();
+        if (!node) continue;
+        if (node->tag() != Node::kLine) { written.push_back(node); continue; }
+        const auto& line = static_cast<const LineNode&>(*node);
+        if (!line.isNull)
+            append_written_nodes(line.children, 0, line.children.size(),
+                                 written);
+    }
+}
+
+/* Whether the last thing written for this node is read as one group, to which
+ * a following apostrophe attaches: an operator's braced body, a colour, or a
+ * run of text, function or math-alphabet characters. */
+static bool reads_as_group(const Node& node) {
+    if (node.tag() != Node::kChar)
+        return node.tag() == Node::kBigOp || node.tag() == Node::kIntegral ||
+               node.tag() == Node::kGroup || node.tag() == Node::kMathbf;
+    const auto& ch = static_cast<const CharNode&>(node);
+    const int typeface = ch.typeface;
+    /* emitChar writes bold digits and ASCII signs without \mathbf. */
+    if (typeface == TF_VECTOR)
+        return ch.charCode >= 0x7F || (ch.charCode < 0x7F &&
+               std::isalpha(static_cast<unsigned char>(ch.charCode)));
+    return typeface == TF_TEXT || typeface == TF_FUNCTION ||
+           math_alphabet_command(typeface) != nullptr;
+}
+
+void LaTeXEmitter::emitSequence(const NodeList& list, size_t first,
                                 size_t last, std::string& out) {
-    first = std::min(first, nodes.size());
-    last = std::min(last, nodes.size());
+    first = std::min(first, list.size());
+    last = std::min(last, list.size());
+    std::vector<const Node*> nodes;
+    append_written_nodes(list, first, last, nodes);
     /* Output phase with text/function/math-alphabet grouping.
      * Consecutive TF_TEXT chars → \text{...}
      * Consecutive TF_FUNCTION chars → \sin, \cos, \operatorname{...}
@@ -356,19 +392,16 @@ void LaTeXEmitter::emitSequence(const NodeList& nodes, size_t first,
         alphabetTypeface = -1;
     };
 
-    bool outsideBody = false;   /* only apostrophes since an operator */
+    bool afterGroup = false;    /* only apostrophes since a braced group */
     const Node* previous = nullptr;
-    for (size_t i = first; i < last; ++i) {
-        const auto& child = nodes[i];
-        if (!child) continue;
-        outsideBody = previous &&
-            (previous->tag() == Node::kBigOp ||
-             previous->tag() == Node::kIntegral ||
-             (outsideBody && previous->tag() == Node::kChar &&
-              static_cast<const CharNode*>(previous)->charCode == '\''));
-        previous = child.get();
+    for (size_t i = 0; i < nodes.size(); ++i) {
+        const Node* child = nodes[i];
+        afterGroup = previous && (reads_as_group(*previous) ||
+            (afterGroup && previous->tag() == Node::kChar &&
+             static_cast<const CharNode*>(previous)->charCode == '\''));
+        previous = child;
         if (child->tag() == Node::kChar) {
-            auto* ch = static_cast<const CharNode*>(child.get());
+            auto* ch = static_cast<const CharNode*>(child);
             if (ch->typeface == TF_TEXT) {
                 flushFunc();
                 flushAlphabet();
@@ -396,18 +429,16 @@ void LaTeXEmitter::emitSequence(const NodeList& nodes, size_t first,
         flushAlphabet();
         /* A big operator's body is the rest of its sequence when read back,
          * so tell it whether anything follows in this slot. */
-        operatorBodyFollowed_ = false;
-        for (size_t j = i + 1; j < last && !operatorBodyFollowed_; ++j)
-            operatorBodyFollowed_ = nodes[j] != nullptr;
-        if (is_slash_between_scripts(nodes, i, first, last)) {
+        operatorBodyFollowed_ = i + 1 < nodes.size();
+        if (is_slash_between_scripts(nodes, i)) {
             out += "{/}";
             continue;
         }
         const size_t start = out.size();
-        emitNode(child.get(), out);
-        /* Apostrophes right after a braced operator body would be read as
-         * primes on that body; braces of their own keep them outside. */
-        if (outsideBody && start < out.size() && out[start] == '\'')
+        emitNode(child, out);
+        /* Apostrophes right after a group would be read as primes on that
+         * group; braces of their own keep them the siblings they are. */
+        if (afterGroup && start < out.size() && out[start] == '\'')
             out.replace(start, 1, "{'}");
     }
     flushText();

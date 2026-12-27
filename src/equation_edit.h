@@ -218,6 +218,7 @@ private:
     NodeList* slot_at(const std::vector<CaretStep>& path) const;
     NodeList& here();
     Node* parent_node(const std::vector<CaretStep>& path) const;
+    bool has_level_for_rows(bool lineBreak);
     /* One raw caret step each; the public moves repeat a step while the
      * caret stands between a cases brace and its table, which is not a
      * place a reader can see or type into. */

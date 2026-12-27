@@ -151,6 +151,66 @@ def main() -> int:
                        f"second save of nested {kind} around {mark!r}")
             nested.undo()
 
+    # Enter and Tab wrap the whole equation in rows, which needs a level.
+    for action in ("new_line", "alignment_tab"):
+        for count in (MAX_NESTING_DEPTH - 1, MAX_NESTING_DEPTH):
+            for filling in ("x", ""):
+                wrapped = load(r"\sqrt{" * count + filling + "}" * count)
+                before = wrapped.latex()
+                fits = count < MAX_NESTING_DEPTH
+                name = f"{action} around {count} roots holding {filling!r}"
+                expect(getattr(wrapped, action)(), fits, name)
+                expect(wrapped.can_undo(), fits, f"Undo entry of {name}")
+                if not fits:
+                    expect(wrapped.latex() == before, True, f"refused {name}")
+                    expect(wrapped.last_error(), "maximum-nesting-depth", name)
+                expect(Equation().load_latex(wrapped.latex()), True,
+                       f"reopening after {name}")
+    replaced = load("a" + r"\sqrt{" * MAX_NESTING_DEPTH +
+                    "}" * MAX_NESTING_DEPTH)
+    replaced.select_all()
+    expect(replaced.new_line(), True, "Enter over a selected deep equation")
+    kept = load("a" + r"\sqrt{" * MAX_NESTING_DEPTH +
+                "}" * MAX_NESTING_DEPTH)
+    kept.select_all()
+    expect(kept.alignment_tab(), False, "Tab over a selected deep equation")
+    rows = load(r"\begin{aligned}" + r"\sqrt{" * (MAX_NESTING_DEPTH - 1) +
+                "x" + "}" * (MAX_NESTING_DEPTH - 1) + r"\end{aligned}")
+    expect(rows.new_line(), True, "Enter beside existing rows at the limit")
+    expect(Equation().load_latex(rows.latex()), True, "reopening those rows")
+
+    # Bare groups are written without braces; what they hold must not run
+    # into their neighbours.
+    for source, wanted in (
+            (r"{\sum x}{\sum y}z", r"\sum{x}\sum{y}z"),
+            (r"{\sum x}a", r"\sum{x}a"),
+            (r"\sum{x}{''}", r"\sum{x}{'}{'}"),
+            (r"\sum{x}{'a}", r"\sum{x}{'}a"),
+            (r"{{}^{a}}/{}_{b}", r"{}^{a}{/}{}_{b}")):
+        first = load(source)
+        expect(compact(first.latex()), wanted, f"save of {source!r}")
+        expect(load(first.latex()).latex(), first.latex(),
+               f"second save of {source!r}")
+    for before in (r"\text{w}", r"\sin", r"\mathbf{x}", r"\textcolor{red}{x}",
+                   r"\operatorname{foo}"):
+        for marks in ("'", "''", "'b"):
+            typed = load(before)
+            typed.insert_text(marks)
+            again = load(typed.latex())
+            expect(again.latex(), typed.latex(),
+                   f"{marks!r} typed after {before!r}")
+            expect(again.caret_stops(), typed.caret_stops(),
+                   f"structure of {marks!r} typed after {before!r}")
+    first = load(r"\mathbf{2}{'}").latex()
+    expect(load(first).latex(), first, "second save of a bold digit and mark")
+    many = load(r"{\sum x}" * (MAX_NESTING_DEPTH + 1))
+    expect(Equation().load_latex(many.latex()), True,
+           "reopening more grouped sums than there are levels")
+    pasted = load(r"\sum{x}")
+    pasted.insert_latex("{'}{'}")
+    expect(load(pasted.latex()).latex(), pasted.latex(),
+           "apostrophe groups pasted after a sum")
+
     # An overset accent stays above its base in both MathML forms.
     for symbol, code in ((r"\smile", "2323"), (r"\frown", "2322")):
         for convert in (tex_to_mathml, tex_to_office_mathml_fragment):

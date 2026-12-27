@@ -937,7 +937,55 @@ bool Equation::is_multiline() const {
     return false;
 }
 
+/* The `aligned` rows directly before or after a caret in the outer sequence,
+ * or -1.  Enter there extends them instead of wrapping the equation again. */
+static int aligned_beside(const NodeList& list, int index, bool* leadingEdge) {
+    const auto is_rows = [&](int child) {
+        if (child < 0 || size_t(child) >= list.size() || !list[size_t(child)] ||
+            list[size_t(child)]->tag() != Node::kMatrix)
+            return false;
+        const auto& m = static_cast<const MatrixNode&>(*list[size_t(child)]);
+        return m.layoutKind == MatrixNode::kAlignedLayout && m.rows > 0 &&
+               m.cols > 0 &&
+               m.elements.size() >= size_t(m.rows) * size_t(m.cols);
+    };
+    *leadingEdge = false;
+    if (is_rows(index - 1)) return index - 1;
+    if (!is_rows(index)) return -1;
+    *leadingEdge = true;
+    return index;
+}
+
+/* Rows and alignment wrap the whole equation, which adds one level to every
+ * structure in it.  Only a line break replaces the selection and can extend
+ * rows that are already there. */
+bool Equation::has_level_for_rows(bool lineBreak) {
+    NodeList* list = nullptr;
+    int first = 0, last = 0;
+    NodeList selected;
+    const bool replacing =
+        lineBreak && selection_range(&list, &first, &last) && list;
+    if (replacing) {
+        for (int i = first; i < last; ++i)
+            selected.push_back(std::move((*list)[size_t(i)]));
+        list->erase(list->begin() + first, list->begin() + last);
+    }
+    bool leadingEdge = false;
+    const int caret = std::clamp(replacing ? first : index_, 0,
+                                 int(here().size()));
+    const bool fits =
+        (lineBreak && path_.empty() &&
+         aligned_beside(root_->children, caret, &leadingEdge) >= 0) ||
+        list_nesting(root_->children) < kMaxNestingDepth;
+    if (replacing)
+        list->insert(list->begin() + first,
+                     std::make_move_iterator(selected.begin()),
+                     std::make_move_iterator(selected.end()));
+    return fits;
+}
+
 bool Equation::new_line() {
+    lastError_.clear();
     NodeList* selected = nullptr;
     int selectedFirst = 0, selectedLast = 0;
     const bool replacing = selection_range(
@@ -958,6 +1006,10 @@ bool Equation::new_line() {
          checkedMatrix->elements.size() <
              size_t(checkedMatrix->rows) * size_t(checkedMatrix->cols)))
         return false;
+    if (!checkedMatrix && !has_level_for_rows(true)) {
+        lastError_ = kDepthError;
+        return false;
+    }
 
     checkpoint("Line Break");
     if (replacing) {
@@ -981,34 +1033,9 @@ bool Equation::new_line() {
      * a blank first row. */
     if (path_.empty()) {
         clamp();
-        int alignedChild = -1;
         bool leadingEdge = false;
-        if (index_ > 0) {
-            const int child = index_ - 1;
-            if (root_->children[size_t(child)] &&
-                root_->children[size_t(child)]->tag() == Node::kMatrix) {
-                auto* candidate = static_cast<MatrixNode*>(
-                    root_->children[size_t(child)].get());
-                if (candidate->layoutKind == MatrixNode::kAlignedLayout &&
-                    candidate->rows > 0 && candidate->cols > 0 &&
-                    candidate->elements.size() >=
-                        size_t(candidate->rows) * size_t(candidate->cols))
-                    alignedChild = child;
-            }
-        }
-        if (alignedChild < 0 && size_t(index_) < root_->children.size() &&
-            root_->children[size_t(index_)] &&
-            root_->children[size_t(index_)]->tag() == Node::kMatrix) {
-            auto* candidate = static_cast<MatrixNode*>(
-                root_->children[size_t(index_)].get());
-            if (candidate->layoutKind == MatrixNode::kAlignedLayout &&
-                candidate->rows > 0 && candidate->cols > 0 &&
-                candidate->elements.size() >=
-                    size_t(candidate->rows) * size_t(candidate->cols)) {
-                alignedChild = index_;
-                leadingEdge = true;
-            }
-        }
+        const int alignedChild =
+            aligned_beside(root_->children, index_, &leadingEdge);
         if (alignedChild >= 0) {
             auto* candidate = static_cast<MatrixNode*>(
                 root_->children[size_t(alignedChild)].get());
@@ -1111,12 +1138,17 @@ bool Equation::new_line() {
 }
 
 bool Equation::alignment_tab() {
+    lastError_.clear();
     size_t depth = 0;
     MatrixNode* matrix = nullptr;
     int cell = 0;
     if (!matrix_context(&depth, &matrix, &cell,
                         MatrixNode::kAlignedLayout)) {
         if (!path_.empty()) return false;
+        if (!has_level_for_rows(false)) {
+            lastError_ = kDepthError;
+            return false;
+        }
         checkpoint("Alignment");
         auto aligned = std::make_unique<MatrixNode>();
         aligned->layoutKind = MatrixNode::kAlignedLayout;
