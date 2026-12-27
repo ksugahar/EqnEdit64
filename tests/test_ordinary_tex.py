@@ -303,9 +303,23 @@ def main() -> int:
                    f"reading {source!r}")
             expect(ungrouped(load(source).latex()), ungrouped(source),
                    f"meaning of saved {source!r}")
+            for outer in (r"\operatorname{%s}", r"\text{%s}",
+                          r"\operatorname{\sqrt{%s}}", r"\mathbf{%s}"):
+                nested = outer % source
+                braced = outer % (r"\text{" + sign + "}" + tail)
+                expect(ungrouped(nested), ungrouped(braced),
+                       f"reading {nested!r}")
         fraction = tex_to_mathml(r"\frac" + sign + "{}x")
         expect(fraction.index("</mfrac>") < fraction.index(">x<"),
                True, rf"x after \frac{sign}{{}}")
+    for style in ("mathbf", "mathrm", "mathit", "bm"):
+        for tail in ("'", "''", "'a", "a'"):
+            source = "\\" + style + "{" + r"\textasciitilde" + (
+                " " if tail[0] == "a" else "") + tail + "}"
+            expect(ungrouped(load(source).latex()), ungrouped(source),
+                   f"meaning of saved {source!r}")
+    expect(">b<" in tex_to_mathml(r"\text{\textasciitilde{b}}"), True,
+           "a group with content after a text sign")
     expect(compact(load(r"\mathbf{\wedge\sim}").latex()),
            r"\mathbf{\wedge}\mathbf{\sim}", "bold relations")
     for sign in "-*<>=+":

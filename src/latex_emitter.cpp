@@ -433,7 +433,13 @@ void LaTeXEmitter::emitSequence(const NodeList& list, size_t first,
                 flushFunc();
                 if (alphabetTypeface != ch->typeface) flushAlphabet();
                 alphabetTypeface = ch->typeface;
-                append_math_char(alphabetBuf, ch->charCode);
+                /* After \text{\textasciitilde} an apostrophe would be read as
+                 * a prime on that group. */
+                if (ch->charCode == '\'' && !alphabetBuf.empty() &&
+                    alphabetBuf.back() == '}')
+                    alphabetBuf += "{'}";
+                else
+                    append_math_char(alphabetBuf, ch->charCode);
                 continue;
             }
         }

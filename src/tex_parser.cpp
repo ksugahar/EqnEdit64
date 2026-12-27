@@ -864,9 +864,9 @@ private:
             return styled_group(TF_TEXT);
         if (cmd == "\\mathrm")
             return styled_group(TF_ROMAN);
-        if (cmd == "\\textbackslash") return text_sign('\\');
-        if (cmd == "\\textasciicircum") return text_sign('^');
-        if (cmd == "\\textasciitilde") return text_sign('~');
+        if (cmd == "\\textbackslash") return make_char(TF_TEXT, '\\', '\\');
+        if (cmd == "\\textasciicircum") return make_char(TF_TEXT, '^', '^');
+        if (cmd == "\\textasciitilde") return make_char(TF_TEXT, '~', '~');
         if (cmd == "\\operatorname") return styled_group(TF_FUNCTION);
         if (cmd == "\\mathbf")
             return styled_group(TF_VECTOR);
@@ -978,6 +978,7 @@ private:
                 inner = parse_seq(kBrace);
                 --literalSpaceDepth_;
                 if (peek() == '}') ++p_;
+                drop_sign_terminators(inner);
             } else {
                 inner = parse_arg();
             }
@@ -991,12 +992,18 @@ private:
         return line;
     }
 
-    /* Inside the braces of a text argument the {} that ends such a command is
-     * part of it, not an empty group that would split the text around it.
-     * Elsewhere, as in \text\textasciitilde{}^a, it is a group of its own. */
-    NodePtr text_sign(char sign) {
-        if (literalSpaceDepth_ > 0 && s_.compare(p_, 2, "{}") == 0) p_ += 2;
-        return make_char(TF_TEXT, uint32_t(sign), sign);
+    /* The {} that ends \textasciicircum{} in a text argument is spelling, not
+     * an empty group that would split the text around it.  Only a group that
+     * stands there on its own is dropped; the empty base of a script is not. */
+    static void drop_sign_terminators(NodeList& list) {
+        for (size_t i = 1; i < list.size(); ++i) {
+            if (!(is_char(list[i - 1], '\\') || is_char(list[i - 1], '^') ||
+                  is_char(list[i - 1], '~')) ||
+                !list[i] || list[i]->tag() != Node::kLine ||
+                !static_cast<LineNode&>(*list[i]).children.empty())
+                continue;
+            list.erase(list.begin() + i--);
+        }
     }
 
     /* \text{\textasciicircum} inside a math alphabet is how a styled ^ is

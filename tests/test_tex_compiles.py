@@ -100,8 +100,8 @@ def undefined(items, packages, workdir):
     os.makedirs(workdir, exist_ok=True)
     with open(os.path.join(workdir, "check.tex"), "w", encoding="utf-8") as fh:
         fh.write(text)
-    subprocess.run(["pdflatex", "-interaction=nonstopmode", "check.tex"],
-                   capture_output=True, cwd=workdir)
+    run = subprocess.run(["pdflatex", "-interaction=nonstopmode", "check.tex"],
+                         capture_output=True, cwd=workdir)
     log = os.path.join(workdir, "check.log")
     if not os.path.exists(log):
         raise RuntimeError("pdflatex produced no log")
@@ -126,6 +126,8 @@ def undefined(items, packages, workdir):
             continue
         token = re.findall(r"(\\[A-Za-z]+)\s*$", match.group(2).strip())
         bad[label] = token[-1] if token else "?"
+    if run.returncode and not bad:
+        bad["the whole document"] = "pdflatex stopped, see " + log
     return bad
 
 
