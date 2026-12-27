@@ -2129,42 +2129,49 @@ void export_text(const wchar_t* ext, const wchar_t* filter,
     }
 }
 
-void show_shortcuts() {
-    MessageBoxW(g.main,
-        L"EqnEdit64の直接入力\n\n"
-        L"Ctrl+F 分数   Ctrl+/ 斜線分数   Ctrl+R 平方根\n"
-        L"Ctrl+Alt+R n乗根   Ctrl+Alt+I 二重積分\n"
-        L"Ctrl+H 上付き   Ctrl+L 下付き   Ctrl+J 上下付き\n"
-        L"Ctrl+I 積分   Ctrl+9/0 丸括弧   Ctrl+[/] 角括弧\n"
-        L"Ctrl+{/} 波括弧   Ctrl+- 上線   Ctrl+Shift+~ チルダ\n"
-        L"Ctrl+Alt+' プライム   Ctrl+Shift+\" ダブルプライム\n\n"
-        L"Ctrl+T の後（構造編集テンプレート）\n"
-        L"F 分数  / 斜線分数  H 上付  L 下付  J 上下付  I 積分\n"
-        L"| 絶対値  R 平方根  N n乗根  S 総和  P 総乗\n"
-        L"M 3×3行列  U 下側の注記\n\n"
-        L"Ctrl+T の追加キー\n"
-        L"D 二重積分  O 周回積分  2 2×2行列  3 3×3行列\n"
-        L"C 場合分け  A 絶対値  B 角括弧  G 波括弧  E 山括弧\n"
-        L"V ベクトル  Q ハット  - 上線  _ 下線  W チルダ\n\n"
-        L"行列セル内: Ctrl+Alt+↓/↑ 行を追加/削除\n"
-        L"             Ctrl+Alt+→/← 列を追加/削除\n\n"
+/* The F1 text.  Every chord is written out in full ("Ctrl+Shift+M"), because
+ * --ui-interaction-test looks each declared shortcut up in it. */
+const wchar_t* shortcut_help_text() {
+    return
+        L"1回で入るもの\n"
+        L"Ctrl+F 分数   Ctrl+/ 斜線分数   Ctrl+R 平方根   Ctrl+Alt+R n乗根\n"
+        L"Ctrl+H 上付き   Ctrl+L 下付き   Ctrl+J 上下付き   Ctrl+U 総和\n"
+        L"Ctrl+I 積分   Ctrl+Alt+I 二重積分   Ctrl+Shift+O 周回積分\n"
+        L"Ctrl+9 Ctrl+0 丸括弧   Ctrl+[ Ctrl+] 角括弧   Ctrl+{ Ctrl+} 波括弧\n"
+        L"Ctrl+M 2×2行列   Ctrl+Shift+M 3×3行列\n"
+        L"Ctrl+- 上線（1文字）   Ctrl+Shift+~ チルダ   Ctrl+Alt+- ベクトル矢印\n"
+        L"Ctrl+Alt+. ドット   Ctrl+Alt+' プライム   Ctrl+Shift+\" ダブルプライム\n"
+        L"行列セル内: Ctrl+Alt+↓ 行を追加   Ctrl+Alt+↑ 行を削除\n"
+        L"            Ctrl+Alt+→ 列を追加   Ctrl+Alt+← 列を削除\n\n"
+        L"Ctrl+T の後（構造）\n"
+        L"F 分数  / 斜線分数  R 平方根  N n乗根  H 上付き  L 下付き  J 上下付き\n"
+        L"U 下側の注記  S 総和  P 総乗  I 積分  D 二重積分  O 周回積分\n"
+        L"2 2×2行列  3 M 3×3行列  C 場合分け  A | 絶対値  B 角括弧  G 波括弧\n"
+        L"E 山括弧  V ベクトル矢印  Q ハット  W チルダ  - 上線  _ 下線\n\n"
         L"Ctrl+K の後（記号）\n"
-        L"I ∞  A →  D ∂  < ≤  > ≥  T ×  E ∈  Shift+E ∉\n"
-        L"C ⊂  Shift+C ⊄\n\n"
-        L"Ctrl+G の後（ギリシャ文字）\n"
-        L"A α  B β  G γ  D δ  E ε  Z ζ  H η  T θ  I ι\n"
-        L"K κ  L λ  M μ  N ν  X ξ  P π  R ρ  S σ  U υ\n"
-        L"F φ  C χ  Y ψ  O ω（Shiftで対応する大文字）\n"
-        L"Ctrl+B の後に英字: ベクトル太字\n\n"
-        L"構造編集スタイル\n"
-        L"Ctrl+Shift+= 数学  E 文字列  F 関数  I 変数  G ギリシャ  B ベクトル\n"
-        L"Ctrl+Shift+L/C/R 表示の左／中央／右揃え\n"
-        L"Ctrl+Alt+C Google スライド用コピー（300 dpi / 24 pt）\n\n"
-        L"Enter 改行   & 整列位置   Tab / Shift+Tab 枠移動\n"
-        L"キャンバス／TeXソースはクリックした側を直接編集\n"
+        L"I ∞  A →  D ∂  N ∇  P ±  T ×  . ⋅  < ≤  > ≥  = ≠  ~ ≈\n"
+        L"E ∈  Shift+E ∉  C ⊂  Shift+C ⊄  U ∪  Shift+U ∩\n\n"
+        L"Ctrl+G の後（ギリシャ文字、Shiftで大文字）\n"
+        L"A α  B β  G γ  D δ  E ε  Z ζ  H η  T θ  I ι  K κ  L λ  M μ\n"
+        L"N ν  X ξ  P π  R ρ  S σ  U υ  F φ  C χ  Y ψ  O ω\n\n"
+        L"Ctrl+B の後に英字: ベクトル太字（選択中は選択した文字を太字）\n\n"
+        L"入力スタイル\n"
+        L"Ctrl+Shift++ 数学   Ctrl+Shift+E 文字列   Ctrl+Shift+F 関数\n"
+        L"Ctrl+Shift+I 変数   Ctrl+Shift+G ギリシャ   Ctrl+Shift+B ベクトル\n\n"
+        L"表示・編集\n"
+        L"Ctrl+Shift+L 左揃え   Ctrl+Shift+C 中央揃え   Ctrl+Shift+R 右揃え\n"
+        L"Ctrl+1 100%   Ctrl+2 200%   Ctrl+4 400%   Ctrl+D 再描画\n"
+        L"Ctrl+Alt++ 拡大   Ctrl+Shift+- 縮小   Ctrl+Shift+0 ズームを戻す\n"
+        L"Ctrl+Shift+8 編集記号   Ctrl+Z 元に戻す   Ctrl+Y やり直し\n"
+        L"Ctrl+Alt+C Google スライド用コピー（300 dpi / 24 pt）\n"
+        L"Tab / Shift+Tab 枠移動   Esc 外へ出る   Enter 改行   & 整列位置\n"
         L"F12 問題目印\n\n"
-        L"パレットを使うと、対応するTeXと次回のキーを表示します。",
-        L"操作一覧", MB_OK | MB_ICONINFORMATION);
+        L"パレットを使うと、対応するTeXと次回のキーを表示します。";
+}
+
+void show_shortcuts() {
+    MessageBoxW(g.main, shortcut_help_text(), L"操作一覧",
+                MB_OK | MB_ICONINFORMATION);
 }
 
 void show_palette(HWND hwnd, size_t index);
@@ -3245,7 +3252,7 @@ char sequence_key(WPARAM key, bool shift) {
     if ((key >= 'A' && key <= 'Z') || (key >= '0' && key <= '9'))
         return static_cast<char>(key);
     static constexpr char kLayoutCharacters[] =
-        "/|<>[]{}-_~'\"\\";
+        "/|<>[]{}-_~=.'\"\\";
     for (char candidate : kLayoutCharacters) {
         if (candidate && layout_key_matches(key, wchar_t(candidate), shift))
             return candidate;
@@ -3267,6 +3274,10 @@ char sequence_key(WPARAM key, bool shift) {
 LRESULT canvas_keydown(WPARAM key) {
     bool ctrl = key_ctrl(), shift = key_shift(), alt = key_alt();
     if (g.shortcutPrefix) {
+        /* A modifier arrives as its own key press before the key it modifies.
+         * It must not use up the prefix: Shift+E, a capital Greek letter and
+         * '<' or '|' all start with Shift. */
+        if (key == VK_SHIFT || key == VK_CONTROL || key == VK_MENU) return 0;
         const char prefix = g.shortcutPrefix;
         g.shortcutPrefix = 0;
         if (key == VK_ESCAPE) {
@@ -3277,7 +3288,8 @@ LRESULT canvas_keydown(WPARAM key) {
         const char semanticKey = sequence_key(key, shift);
         const bool letterCaseMatters = prefix == 'G' || prefix == 'B' ||
                                       (prefix == 'K' &&
-                                       (semanticKey == 'E' || semanticKey == 'C'));
+                                       (semanticKey == 'E' || semanticKey == 'C' ||
+                                        semanticKey == 'U'));
         const bool sequenceShift = letterCaseMatters && shift;
         const auto* binding = semanticKey
             ? eqnedit::Equation::resolve_sequence(prefix, semanticKey, sequenceShift)
@@ -3382,6 +3394,9 @@ LRESULT canvas_keydown(WPARAM key) {
                 if (shift) set_input_style('I', L"変数");
                 else insert_template(alt ? "iint" : "int");
                 return 0;
+            case 'U':
+                if (shift || alt) break;
+                insert_template("sum"); return 0;
             case 'M': insert_template(shift ? "matrix3x3" : "matrix2x2"); return 0;
             case '9': insert_template("paren"); return 0;
             case '0':
@@ -3403,7 +3418,7 @@ LRESULT canvas_keydown(WPARAM key) {
                       }
                       return 0;
             case 'K': g.shortcutPrefix = 'K';
-                      update_status(L"Ctrl+K: I∞ A→ D∂ <≤ >≥ T× E∈ Shift+E∉ C⊂ Shift+C⊄");
+                      update_status(L"Ctrl+K: I∞ A→ D∂ N∇ P± T× .⋅ <≤ >≥ =≠ ~≈ E∈ C⊂ U∪（Shift: E∉ C⊄ U∩）");
                       debug_event("shortcut.prefix", "Ctrl+K"); return 0;
             case 'B':
                       if (shift) set_input_style('B', L"行列・ベクトル");
@@ -6537,8 +6552,63 @@ int ui_interaction_test() {
     chord('I', 0);
     if (g.equation.latex().find("\\infty") == std::string::npos) return 99;
 
+    /* Ctrl+U and the symbol keys, pressed the way this keyboard types them. */
+    g.equation.load_latex("");
+    chord('U', kTestCtrl);
+    if (g.equation.latex().find("\\sum") == std::string::npos) return 235;
+    const struct { wchar_t key; bool shift; const char* expect; } kSymbolKeys[] = {
+        {L'P', false, "\\pm"},  {L'N', false, "\\nabla"},
+        {L'U', false, "\\cup"}, {L'U', true,  "\\cap"},
+        {L'=', false, "\\neq"}, {L'~', false, "\\approx"},
+        {L'.', false, "\\cdot"},
+    };
+    for (const auto& item : kSymbolKeys) {
+        const bool letter = item.key >= L'A' && item.key <= L'Z';
+        const SHORT mapped = letter ? SHORT(item.key)
+                                    : VkKeyScanExW(item.key, GetKeyboardLayout(0));
+        if (mapped == -1) continue;
+        const bool shifted = item.shift || (!letter && (HIBYTE(mapped) & 1));
+        g.equation.load_latex("");
+        chord('K', kTestCtrl);
+        if (shifted) chord(VK_SHIFT, kTestShift);
+        chord(WPARAM(LOBYTE(mapped)), shifted ? kTestShift : 0u);
+        if (g.equation.latex().find(item.expect) == std::string::npos)
+            return 236;
+    }
+
+    /* F1 names every declared shortcut under its own heading. */
+    {
+        const std::wstring help = shortcut_help_text();
+        for (const auto& binding : eqnedit::Equation::shortcuts()) {
+            const std::wstring chordName = wide_utf8(binding.chord);
+            if (chordName.rfind(L"Ctrl+", 0) != 0 ||
+                chordName.find(L", ") != std::wstring::npos) continue;
+            std::wstring shown = chordName;
+            const std::pair<const wchar_t*, const wchar_t*> arrows[] = {
+                {L"Down", L"↓"}, {L"Up", L"↑"}, {L"Right", L"→"}, {L"Left", L"←"}};
+            for (const auto& arrow : arrows) {
+                const size_t at = shown.find(arrow.first);
+                if (at != std::wstring::npos)
+                    shown.replace(at, std::wstring::npos, arrow.second);
+            }
+            if (help.find(shown + L" ") == std::wstring::npos) return 237;
+        }
+        for (const auto& item : eqnedit::Equation::sequence_shortcuts()) {
+            if (item.prefix == 'B' || (item.prefix == 'G' && item.shift)) continue;
+            const size_t begin = help.find(
+                std::wstring(L"Ctrl+") + wchar_t(item.prefix) + L" の後");
+            if (begin == std::wstring::npos) return 238;
+            std::wstring section = help.substr(begin, help.find(L"\n\n", begin) - begin);
+            for (wchar_t& ch : section) if (ch == L'\n') ch = L' ';
+            const std::wstring want = std::wstring(item.shift ? L" Shift+" : L" ") +
+                                      wchar_t(item.key) + L" ";
+            if (section.find(want) == std::wstring::npos) return 239;
+        }
+    }
+
     g.equation.load_latex("");
     chord('G', kTestCtrl);
+    chord(VK_SHIFT, kTestShift);
     chord('D', kTestShift);
     if (g.equation.latex().find("\\Delta") == std::string::npos) return 100;
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Ctrl+U inserts a sum. After Ctrl+K, `P` `N` `=` `~` `.` `U` and `Shift+U` insert ±, ∇, ≠, ≈, ⋅, ∪ and ∩. No existing key changed.
+- Pressing Shift after Ctrl+T, Ctrl+K, Ctrl+G or Ctrl+B no longer cancels the shortcut, so `Shift+E`, capital Greek letters, `<` and `|` work as documented.
+- The F1 list names every shortcut, including the matrix, contour integral, vector arrow, dot and view keys it left out.
+
 ## 3.1.10
 
 - A braced group with a script after a sum or an integral, as in `\sum{x}^2`, keeps its script. 3.1.9 turned the script into an ordinary character, also when it opened equations saved by 3.1.8.

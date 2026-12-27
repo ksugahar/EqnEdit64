@@ -59,6 +59,7 @@ GUI／TeXの入力モードや専用の切替キーはありません。
 | `Ctrl+R` / `Ctrl+Alt+R` | 平方根 / n乗根 |
 | `Ctrl+H` / `Ctrl+L` / `Ctrl+J` | 上付き / 下付き / 上下付き |
 | `Ctrl+I` / `Ctrl+Alt+I` / `Ctrl+Shift+O` | 積分 / 二重積分 / 周回積分 |
+| `Ctrl+U` | 総和 |
 | `Ctrl+9` / `Ctrl+0` | 丸括弧 |
 | `Ctrl+[` / `Ctrl+]` | 角括弧 |
 | `Ctrl+{` / `Ctrl+}` | 波括弧 |
@@ -114,6 +115,10 @@ EqnEdit64ではさらに次を使えます。
 | `T` | × |
 | `E` / `Shift+E` | ∈ / ∉ |
 | `C` / `Shift+C` | ⊂ / ⊄ |
+| `P` / `N` | ± / ∇ |
+| `=` / `~` | ≠ / ≈ |
+| `.` | ⋅ |
+| `U` / `Shift+U` | ∪ / ∩ |
 
 ## `Ctrl+G` ギリシャ文字
 
