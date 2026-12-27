@@ -122,7 +122,12 @@ def main() -> int:
             ("x", "'''", "x'''", "x''"),
             (r"x_i", "'", r"x_{i}^{\prime}", r"x_{i}"),
             (r"x_i", "''", r"x_{i}^{\prime\prime}", r"x_{i}^{\prime}"),
-            (r"x^2", "'", r"x^{\prime2}", None),
+            (r"x^2", "'", r"x^{2\prime}", r"x^{2}"),
+            (r"x^2", "''", r"x^{2\prime\prime}", r"x^{2\prime}"),
+            (r"x_i^2", "'", r"x_{i}^{2\prime}", r"x_{i}^{2}"),
+            (r"x'^2", "'", r"x'^{2\prime}", r"x'^{2}"),
+            (r"x_{}", "'", r"x_{}^{\prime}", r"x_{}"),
+            (r"x''''", "", r"x^{\prime\prime\prime\prime}", "x'''"),
             (r"\sin", "'", r"\sin^{\prime}", r"\sin"),
             (r"\frac{a}{b}", "'", r"{\frac{a}{b}}^{\prime}", r"\frac{a}{b}"),
             ("", "'", "'", "")):
@@ -134,12 +139,19 @@ def main() -> int:
         expect(load(saved).latex(), saved, f"second save of {saved!r}")
         expect(load(saved).caret_stops(), typed.caret_stops(),
                f"structure of {saved!r}")
-        if undone is not None:
-            typed.backspace()
-            expect(compact(typed.latex()), undone, f"Backspace after {saved!r}")
-            typed.insert_text("w")
-            expect(compact(typed.latex()), undone + "w",
-                   f"typing after Backspace on {saved!r}")
+        if before and marks:
+            typed.undo()
+            typed.redo()
+            expect(typed.latex(), saved, f"undo and redo of {saved!r}")
+        typed.backspace()
+        expect(compact(typed.latex()), undone, f"Backspace after {saved!r}")
+        typed.insert_text("w")
+        expect(compact(typed.latex()), undone + "w",
+               f"typing after Backspace on {saved!r}")
+    blank = Equation()
+    for key in "x '":
+        blank.insert_text(key)
+    expect("{'}" in blank.latex(), True, f"apostrophe after a blank: {blank.latex()!r}")
     word = Equation()
     for key in "sin'x":
         word.insert_text(key)

@@ -313,16 +313,33 @@ static size_t item_start(const NodeList& list, size_t last) {
     return last;
 }
 
-/* x_i^{\prime\prime}: a subscript and nothing but primes above it. */
-static bool is_scripted_prime(const Node& node) {
+static bool is_prime_char(const NodePtr& node) {
+    return node && node->tag() == Node::kChar &&
+           static_cast<const CharNode&>(*node).charCode == 0x2032;
+}
+
+/* A script that ends in a prime typed on it: x_i', x^2' or x''''.  A lone
+ * prime over a base without subscript is one the author put in the slot. */
+static bool ends_in_typed_prime(const Node& node) {
     if (node.tag() != Node::kScript) return false;
     const auto& script = static_cast<const ScriptNode&>(node);
-    if (!script.hasSub || script.sup.empty()) return false;
-    for (const NodePtr& mark : script.sup)
-        if (!mark || mark->tag() != Node::kChar ||
-            static_cast<const CharNode&>(*mark).charCode != 0x2032)
-            return false;
-    return true;
+    return !script.sup.empty() && is_prime_char(script.sup.back()) &&
+           (script.hasSub || script.sup.size() > 1);
+}
+
+/* Take that prime off list[at].  x'''' becomes the decoration x''' again. */
+static void peel_script_prime(NodeList& list, size_t at) {
+    auto& script = static_cast<ScriptNode&>(*list[at]);
+    script.sup.pop_back();
+    script.hasSup = !script.sup.empty();
+    if (script.hasSub || script.apostrophes == 0 || script.sup.size() != 3 ||
+        !std::all_of(script.sup.begin(), script.sup.end(), is_prime_char))
+        return;
+    auto mark = std::make_unique<EmbellNode>();
+    mark->embellType = EM_TPRIME;
+    mark->apostrophe = true;
+    mark->content = std::move(script.base);
+    list[at] = std::move(mark);
 }
 
 /* Take one prime off the embellishment at list[at].  The last prime unwraps
@@ -1673,23 +1690,17 @@ bool Equation::attach_typed_prime(NodeList& l) {
         }
     }
     if (tag == Node::kScript) {
-        /* x_i' and x^2' are x' with the same scripts. */
+        /* x_i^{\prime} and x^{2\prime}: last in, so Backspace takes it first. */
         auto& script = static_cast<ScriptNode&>(before);
         script.hasSup = true;
-        size_t at = 0;
-        while (at < script.sup.size() && script.sup[at] &&
-               script.sup[at]->tag() == Node::kChar &&
-               static_cast<const CharNode&>(*script.sup[at]).charCode == 0x2032)
-            ++at;
-        script.sup.insert(script.sup.begin() + at,
-                          make_char(TF_SYMBOL, 0x2032, 0));
+        script.sup.push_back(make_char(TF_SYMBOL, 0x2032, 0));
         return true;
     }
     size_t first = size_t(index_ - 1);
     if (tag == Node::kChar) {
         const auto& ch = static_cast<const CharNode&>(before);
         if (ch.typeface == TF_TEXT || ch.typeface == TF_SPACE ||
-            ch.charCode == '\'')
+            ch.charCode == ' ' || ch.charCode == '\'')
             return false;
         first = item_start(l, first);
     }
@@ -2241,6 +2252,13 @@ bool Equation::backspace() {
             refresh_auto_function_word();
             return true;
         }
+        /* A prime was typed last, so it goes before an empty slot does. */
+        if (current[target] && ends_in_typed_prime(*current[target])) {
+            checkpoint("Delete");
+            peel_script_prime(here(), target);
+            refresh_auto_function_word();
+            return true;
+        }
         if (is_empty_cases(current[target].get())) {
             checkpoint("Delete");
             NodeList& cur = here();
@@ -2290,14 +2308,14 @@ bool Equation::backspace() {
                 Node* owner = parent_node(path_);
                 if (is_prime_embell(slot->back().get())) {
                     index_ = peel_prime_at(*slot, slot->size() - 1);
-                } else if (owner && is_scripted_prime(*owner)) {
-                    /* x_i' goes back to the x_i it was typed on, and the
-                     * caret stays behind it as it does for x'. */
-                    auto& script = static_cast<ScriptNode&>(*owner);
-                    script.sup.pop_back();
-                    script.hasSup = !script.sup.empty();
-                    index_ = path_.back().child + 1;
+                } else if (owner && ends_in_typed_prime(*owner)) {
+                    /* The script goes back to what the prime was typed on,
+                     * and the caret stays behind it as it does for x'. */
+                    const int child = path_.back().child;
                     path_.pop_back();
+                    if (NodeList* outer = slot_at(path_))
+                        peel_script_prime(*outer, size_t(child));
+                    index_ = child + 1;
                 } else {
                     slot->pop_back();
                     index_ = int(slot->size());
