@@ -1697,6 +1697,7 @@ bool Equation::attach_typed_prime(NodeList& l) {
         return false;
     auto mark = std::make_unique<EmbellNode>();
     mark->embellType = EM_PRIME;
+    mark->apostrophe = true;
     if (tag == Node::kLine)     /* a group only delimits the base */
         mark->content = std::move(static_cast<LineNode&>(before).children);
     else

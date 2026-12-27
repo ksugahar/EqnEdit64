@@ -429,6 +429,7 @@ private:
             sc->hasSup = true;
             while (peek() == '\'') {
                 ++p_;
+                ++sc->apostrophes;
                 sc->sup.push_back(make_char(TF_SYMBOL, 0x2032));
                 skip_space();
             }
@@ -542,6 +543,7 @@ private:
         e->embellType = sc.sup.size() == 1 ? EM_PRIME
                       : sc.sup.size() == 2 ? EM_DPRIME : EM_TPRIME;
         e->content = std::move(sc.base);
+        e->apostrophe = sc.apostrophes > 0;
         return e;
     }
 

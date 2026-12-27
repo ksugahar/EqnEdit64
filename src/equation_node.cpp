@@ -71,6 +71,7 @@ NodePtr clone_node(const Node& n) {
         const auto& s = as<EmbellNode>(n);
         auto c = std::make_unique<EmbellNode>();
         c->embellType = s.embellType;
+        c->apostrophe = s.apostrophe;
         c->content = clone_list(s.content);
         return c;
     }
@@ -139,6 +140,7 @@ NodePtr clone_node(const Node& n) {
         c->sup = clone_list(s.sup);
         c->hasSub = s.hasSub;
         c->hasSup = s.hasSup;
+        c->apostrophes = s.apostrophes;
         return c;
     }
     case Node::kIntegral: {

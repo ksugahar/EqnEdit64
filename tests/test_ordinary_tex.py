@@ -76,7 +76,7 @@ def main() -> int:
         expect(again.caret_stops(), first.caret_stops(),
                f"structure after reopening {source!r}")
     grouped = load(r"\sum{x}'")
-    expect(compact(grouped.latex()), r"\sumx^{\prime}", "apostrophe on a group")
+    expect(compact(grouped.latex()), r"\sumx'", "apostrophe on a group")
 
     # A prime after a subscript is the superscript of the same base, and one
     # typed as a separate character stays separate when saved and reopened.
@@ -89,10 +89,12 @@ def main() -> int:
             (r"x_i{'}", r"x_{i}{'}"),
             (r"x_i^2{'}", r"x_{i}^{2}{'}"),
             # In either order, and on every kind of atom.
-            (r"x'", r"x^{\prime}"),
-            (r"x'_i", r"x_{i}^{\prime}"),
-            (r"x''_i^2", r"x_{i}^{\prime\prime2}"),
-            (r"f(x)'", r"f(x)^{\prime}"),
+            (r"x'", r"x'"),
+            (r"x'_i", r"x'_{i}"),
+            (r"x''_i^2", r"x''^{2}_{i}"),
+            (r"x'^2", r"x'^{2}"),
+            (r"x^{\prime}", r"x^{\prime}"),
+            (r"f'(x)'", r"f'(x)'"),
             (r"\sin'x", r"\sin^{\prime}x"),
             (r"x{'}", r"x{'}"),
             (r"''x", r"''x"),
@@ -116,8 +118,8 @@ def main() -> int:
 
     # The same on the canvas; Backspace takes one prime at a time.
     for before, marks, wanted, undone in (
-            ("x", "'", r"x^{\prime}", "x"),
-            ("x", "'''", r"x^{\prime\prime\prime}", r"x^{\prime\prime}"),
+            ("x", "'", "x'", "x"),
+            ("x", "'''", "x'''", "x''"),
             (r"x_i", "'", r"x_{i}^{\prime}", r"x_{i}"),
             (r"x_i", "''", r"x_{i}^{\prime\prime}", r"x_{i}^{\prime}"),
             (r"x^2", "'", r"x^{\prime2}", None),

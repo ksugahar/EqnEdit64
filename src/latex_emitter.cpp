@@ -839,6 +839,19 @@ static bool is_script_greedy_operator(const NodeList& nodes) {
     return false;
 }
 
+/* A prime read or typed as ' is written back as ' where that is as clear:
+ * after one letter, digit or symbol that stands without braces. */
+static bool takes_apostrophe(const NodeList& base, const std::string& tex) {
+    if (base.size() != 1 || !base[0] || base[0]->tag() != Node::kChar ||
+        is_operator_sign(*base[0]) || !is_single_tex_atom(tex))
+        return false;
+    const auto& ch = static_cast<const CharNode&>(*base[0]);
+    return ch.charCode != '\'' && ch.embells.empty() &&
+           (ch.typeface == TF_VARIABLE || ch.typeface == TF_NUMBER ||
+            ch.typeface == TF_SYMBOL || ch.typeface == TF_LCGREEK ||
+            ch.typeface == TF_UCGREEK);
+}
+
 /* One to three \prime commands and nothing else. */
 static bool is_prime_marks(const std::string& s) {
     static const std::string kPrime = "\\prime";
@@ -884,6 +897,28 @@ void LaTeXEmitter::emitScript(const ScriptNode& script, std::string& out) {
         out += "{"; out += base; out += "}";
     }
     else out += base;
+
+    size_t primes = 0;
+    while (primes < script.sup.size() && script.sup[primes] &&
+           script.sup[primes]->tag() == Node::kChar &&
+           static_cast<const CharNode&>(*script.sup[primes]).charCode == 0x2032)
+        ++primes;
+    const size_t marks = std::min(primes, size_t(std::max(0, script.apostrophes)));
+    if (script.hasSup && marks > 0 && takes_apostrophe(script.base, base) &&
+        (script.hasSub || primes < script.sup.size())) {
+        /* The rest of the superscript has to follow the marks directly:
+         * TeX reads x'_{i}^{2} as two superscripts. */
+        out.append(marks, '\'');
+        if (marks < script.sup.size()) {
+            out += "^{";
+            emitSequence(script.sup, marks, script.sup.size(), out);
+            out += "}";
+        }
+        if (script.hasSub) {
+            out += "_{"; out += emitNodes(script.sub); out += "}";
+        }
+        return;
+    }
     if (script.hasSub) {
         std::string sub = emitNodes(script.sub);
         out += "_{"; out += sub; out += "}";
@@ -1064,6 +1099,11 @@ void LaTeXEmitter::emitEmbell(const EmbellNode& embell, std::string& out) {
     const int primes = embell.embellType == EM_PRIME ? 1 :
         embell.embellType == EM_DPRIME ? 2 :
         (embell.embellType == EM_TPRIME || embell.embellType == EM_BPRIME) ? 3 : 0;
+    if (primes && embell.apostrophe && takes_apostrophe(embell.content, content)) {
+        out += content;
+        out.append(size_t(primes), '\'');
+        return;
+    }
     if (primes) {
         /* A suffix apostrophe supplies another superscript. Preserve the
          * whole decorated base, including an existing exponent, and use the

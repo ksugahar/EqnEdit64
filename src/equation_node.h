@@ -131,6 +131,7 @@ public:
 class EmbellNode : public Node {
 public:
     Embellishment embellType = EM_NONE;
+    bool apostrophe = false;    /* written x', not x^{\prime} */
     NodeList content;       /* for ND_EMBELL (LaTeX: \hat{content}) */
 
     EmbellNode() : Node(kEmbell) {}
@@ -239,6 +240,7 @@ public:
     NodeList sup;
     bool hasSub = false;
     bool hasSup = false;
+    int apostrophes = 0;        /* leading primes of sup written as ' */
 
     ScriptNode() : Node(kScript) {}
     void accept(NodeVisitor& v) override;
