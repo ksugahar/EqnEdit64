@@ -104,8 +104,9 @@ public:
 private:
     /* Stop conditions for a sequence.  A matrix cell also ends at & and \\;
      * a fence body also ends at \middle, so the separator stays visible to
-     * parse_fence() instead of being swallowed as one more atom. */
-    enum Ctx { kTop, kBrace, kCell, kFenceBody };
+     * parse_fence() instead of being swallowed as one more atom; an optional
+     * argument ends at its closing bracket. */
+    enum Ctx { kTop, kBrace, kCell, kFenceBody, kOptional };
 
     const std::string s_;    /* owned: the caller passes a stripped temporary */
     size_t p_;
@@ -236,6 +237,7 @@ private:
     bool at_stop(Ctx ctx) {
         skip_space();
         if (eof()) return true;
+        if (ctx == kOptional) return peek() == ']';
         if ((ctx == kBrace || ctx == kFenceBody) && peek() == '}') return true;
         if (ctx == kFenceBody && peek() == '\\' &&
             peek_command() == "\\middle")
@@ -256,8 +258,8 @@ private:
 
     /* ---- sequences ------------------------------------------------------ */
 
-    NodeList parse_seq(Ctx ctx) {
-        NodeList out;
+    /* `out` holds what was already read of this sequence, if anything. */
+    NodeList parse_seq(Ctx ctx, NodeList out = {}) {
         if (depth_ >= kMaxNestingDepth && !at_stop(ctx)) {
             /* The empty slot inside the deepest accepted template still
              * enters parse_seq once.  It consumes no structural level, so it
@@ -268,6 +270,7 @@ private:
         }
         ++depth_;
         struct Pop { int& d; ~Pop() { --d; } } pop{depth_};
+        bool afterBody = false;
         while (!at_stop(ctx)) {
             if (peek_command() == "\\color") {
                 skip_space();
@@ -283,21 +286,27 @@ private:
                 if (p_ == before) ++p_;        /* never spin on bad input */
                 continue;
             }
+            /* {'} after a braced body is an apostrophe outside that body. */
+            if (afterBody) unwrap_apostrophe(a);
+            afterBody = false;
             /* A big operator takes the rest of this sequence as its body,
              * unless a braced group follows it directly: that group is the
              * whole body and the sequence goes on after it.  The emitter
              * braces a body whenever something follows it in the same slot,
              * so `\sum_{i}^{n}{x_{i}}a` keeps the `a` outside the sum. */
             if (NodeList* body = operator_body(*a)) {
-                if (take_braced_body(*body)) {
+                NodeList start;
+                if (take_braced_body(*body, start)) {
                     out.push_back(std::move(a));
+                    afterBody = true;
                     continue;
                 }
-                *body = parse_seq(ctx);
+                *body = parse_seq(ctx, std::move(start));
                 out.push_back(std::move(a));
                 break;
             }
             out.push_back(std::move(a));
+            fold_slashed_fraction(out);
         }
         return out;
     }
@@ -330,11 +339,21 @@ private:
         return nullptr;
     }
 
-    /* A braced group directly after a big operator is its whole body. */
-    bool take_braced_body(NodeList& body) {
+    /* A braced group directly after a big operator is its whole body, unless
+     * it carries a script: in \sum{x}^2 the group is only the base of the
+     * first term, which goes to `start`, and the body runs on from there. */
+    bool take_braced_body(NodeList& body, NodeList& start) {
         skip_space();
         if (peek() != '{') return false;
-        body = parse_arg();
+        NodePtr group = parse_atom();
+        if (!group) return false;
+        skip_space();
+        if (peek() == '^' || peek() == '_' ||
+            (peek() == '\'' && literalSpaceDepth_ == 0)) {
+            start.push_back(parse_scripts(std::move(group)));
+            return false;
+        }
+        body = std::move(static_cast<LineNode&>(*group).children);
         return true;
     }
 
@@ -343,23 +362,7 @@ private:
         skip_space();
         if (peek() != '[') return false;
         ++p_;
-        /* As in a sequence, an unbraced operator body runs to the end: here,
-         * to the closing bracket. */
-        NodeList* target = &out;
-        for (;;) {
-            /* emitLim() terminates its control word with a space.  Test the
-             * optional delimiter after ignoring that TeX whitespace, or the
-             * next atom consumes `]` and the radicand into the index. */
-            skip_space();
-            if (eof() || peek() == ']') break;
-            size_t before = p_;
-            if (NodePtr a = parse_atom_with_scripts()) {
-                NodeList* body = operator_body(*a);
-                const bool open = body && !take_braced_body(*body);
-                target->push_back(std::move(a));
-                if (open) target = body;
-            } else if (p_ == before) ++p_;
-        }
+        out = parse_seq(kOptional);
         if (peek() == ']') ++p_;
         /* The emitter braces an index that contains ']'; those braces
          * delimit the slot, they are not a group inside it. */
@@ -387,7 +390,10 @@ private:
 
     NodePtr parse_atom_with_scripts() {
         NodePtr base = parse_atom();
-        if (!base) return nullptr;
+        return base ? parse_scripts(std::move(base)) : nullptr;
+    }
+
+    NodePtr parse_scripts(NodePtr base) {
 
         if (base->tag() == Node::kIntegral || base->tag() == Node::kBigOp) {
             attach_limits(*base);
@@ -422,6 +428,7 @@ private:
                 skip_space();
             }
         }
+        bool plainSup = false;
         for (;;) {
             skip_space();
             char c = peek();
@@ -434,14 +441,17 @@ private:
             if (c == '_') { sc->sub = parse_arg(); sc->hasSub = true; }
             else {
                 NodeList argument = parse_arg();
+                /* Doubled braces mark a superscript the author filled with
+                 * primes, as opposed to the prime decoration. */
+                plainSup = unwrap_group_if(argument, is_primes);
                 if (!groupedPrime) sc->sup.clear();
                 for (auto& node : argument) sc->sup.push_back(std::move(node));
                 sc->hasSup = true;
             }
         }
         if (!sc) return base;
-        if (NodePtr frac = slashed_fraction(*sc)) return frac;
-        if (NodePtr primed = prime_embellishment(*sc)) return primed;
+        if (!plainSup)
+            if (NodePtr primed = prime_embellishment(*sc)) return primed;
         return sc;
     }
 
@@ -450,14 +460,45 @@ private:
                static_cast<const CharNode&>(*n).charCode == code;
     }
 
+    static bool is_primes(const NodeList& nodes) {
+        if (nodes.empty() || nodes.size() > 3) return false;
+        for (const auto& n : nodes)
+            if (!is_char(n, 0x2032)) return false;
+        return true;
+    }
+
+    static bool is_arc(const NodeList& nodes) {
+        return nodes.size() == 1 &&
+               (is_char(nodes[0], 0x2322) || is_char(nodes[0], 0x2323));
+    }
+
+    static bool is_slash(const NodeList& nodes) {
+        return nodes.size() == 1 && is_slash(nodes[0]);
+    }
+
+    static bool is_slash(const NodePtr& n) {
+        /* \big/ is a sized delimiter, not the bar of a fraction. */
+        return is_char(n, '/') &&
+               static_cast<const CharNode&>(*n).delimiterCommand.empty();
+    }
+
+    /* Replace a lone group by its content when that content matches: such a
+     * group only says that the content is not a template. */
+    static bool unwrap_group_if(NodeList& nodes, bool (*match)(const NodeList&)) {
+        if (nodes.size() != 1 || !nodes[0] || nodes[0]->tag() != Node::kLine)
+            return false;
+        NodeList& inner = static_cast<LineNode&>(*nodes[0]).children;
+        if (!match(inner)) return false;
+        NodeList content = std::move(inner);
+        nodes = std::move(content);
+        return true;
+    }
+
     /* The emitter writes a prime decoration as base^{\prime...}.  Read
      * exactly that shape back as the decoration, so the caret keeps the one
      * slot it had instead of gaining a superscript slot. */
     static NodePtr prime_embellishment(ScriptNode& sc) {
-        if (sc.hasSub || !sc.hasSup || sc.sup.empty() || sc.sup.size() > 3)
-            return nullptr;
-        for (const auto& n : sc.sup)
-            if (!is_char(n, 0x2032)) return nullptr;
+        if (sc.hasSub || !sc.hasSup || !is_primes(sc.sup)) return nullptr;
         auto e = std::make_unique<EmbellNode>();
         e->embellType = sc.sup.size() == 1 ? EM_PRIME
                       : sc.sup.size() == 2 ? EM_DPRIME : EM_TPRIME;
@@ -465,31 +506,63 @@ private:
         return e;
     }
 
-    /* A slashed fraction is written {}^{n}/{}_{d}.  Without this it came
-     * back as three siblings: two empty-base scripts around a slash. */
-    NodePtr slashed_fraction(ScriptNode& numer) {
-        if (!numer.base.empty() || numer.hasSub || !numer.hasSup) return nullptr;
-        const size_t start = p_;
-        skip_space();
-        if (peek() == '/') {
-            ++p_;
-            skip_space();
-            if (peek() == '{') {
-                NodePtr d = parse_atom_with_scripts();
-                if (d && d->tag() == Node::kScript) {
-                    auto& den = static_cast<ScriptNode&>(*d);
-                    if (den.base.empty() && den.hasSub && !den.hasSup) {
-                        auto f = std::make_unique<FracNode>();
-                        f->slashed = true;
-                        f->numer = std::move(numer.sup);
-                        f->denom = std::move(den.sub);
-                        return f;
-                    }
-                }
-            }
+    /* A slashed fraction is written {}^{n}/{}_{d}.  Fold those three siblings
+     * into the fraction once they have been read; looking ahead for the
+     * denominator would read nested ones again at every level.  {/} in the
+     * middle marks scripts the author placed around a slash. */
+    static void fold_slashed_fraction(NodeList& out) {
+        if (out.size() < 3) return;
+        NodePtr& last = out[out.size() - 1];
+        NodePtr& bar = out[out.size() - 2];
+        NodePtr& first = out[out.size() - 3];
+        if (!first || !bar || !last || last->tag() != Node::kScript) return;
+        auto& den = static_cast<ScriptNode&>(*last);
+        if (!den.base.empty() || !den.hasSub || den.hasSup) return;
+
+        NodeList numer;
+        if (first->tag() == Node::kScript) {
+            auto& num = static_cast<ScriptNode&>(*first);
+            if (!num.base.empty() || num.hasSub || !num.hasSup) return;
+            if (unwrap_slash(bar)) return;
+            if (!is_slash(bar)) return;
+            numer = std::move(num.sup);
+        } else if (first->tag() == Node::kEmbell) {
+            /* A numerator of primes alone was read as a decoration. */
+            auto& prime = static_cast<EmbellNode&>(*first);
+            const int count = prime.embellType == EM_PRIME  ? 1
+                            : prime.embellType == EM_DPRIME ? 2
+                            : prime.embellType == EM_TPRIME ? 3 : 0;
+            if (!count || !prime.content.empty()) return;
+            if (unwrap_slash(bar)) return;
+            if (!is_slash(bar)) return;
+            for (int i = 0; i < count; ++i)
+                numer.push_back(make_char(TF_SYMBOL, 0x2032));
+        } else {
+            return;
         }
-        p_ = start;
-        return nullptr;
+        auto f = std::make_unique<FracNode>();
+        f->slashed = true;
+        f->numer = std::move(numer);
+        f->denom = std::move(den.sub);
+        out.resize(out.size() - 3);
+        out.push_back(std::move(f));
+    }
+
+    static void unwrap_apostrophe(NodePtr& n) {
+        if (n->tag() != Node::kLine) return;
+        NodeList& inner = static_cast<LineNode&>(*n).children;
+        if (inner.size() != 1 || !is_char(inner[0], '\'')) return;
+        NodePtr mark = std::move(inner[0]);
+        n = std::move(mark);
+    }
+
+    static bool unwrap_slash(NodePtr& bar) {
+        if (bar->tag() != Node::kLine) return false;
+        NodeList& inner = static_cast<LineNode&>(*bar).children;
+        if (!is_slash(inner)) return false;
+        NodePtr slash = std::move(inner[0]);
+        bar = std::move(slash);
+        return true;
     }
 
     /* Limits on a big operator go in its own slots.  Sums stack their limits
@@ -778,9 +851,10 @@ private:
             o->over = parse_arg();
             o->base = parse_arg();
             /* The frown and smile decorations are written as an \overset
-             * of that one symbol; read them back as the decoration. */
-            if (!o->under && o->over.size() == 1 &&
-                (is_char(o->over[0], 0x2322) || is_char(o->over[0], 0x2323))) {
+             * of that one symbol; read them back as the decoration.  Doubled
+             * braces mark an \overset the author filled with the symbol. */
+            if (!o->under && !unwrap_group_if(o->over, is_arc) &&
+                is_arc(o->over)) {
                 auto e = std::make_unique<EmbellNode>();
                 e->embellType = is_char(o->over[0], 0x2322) ? EM_FROWN : EM_SMILE;
                 e->content = std::move(o->base);

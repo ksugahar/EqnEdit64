@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- A braced group with a script after a sum or an integral, as in `\sum{x}^2`, keeps its script. 3.1.9 turned the script into an ordinary character, also when it opened equations saved by 3.1.8.
+- Superscripts, oversets and slashes the author filled by hand no longer reopen as the prime, frown/smile and slash-fraction templates.
+- An apostrophe typed after a sum or an integral stays outside its body after save and reopen.
+- Nested `{}^a/{...}` input is read in time proportional to its length, and the nesting limit also covers root indices.
+- Office output keeps a smile above its base and the slash of a slash fraction.
+- Selecting inside `cases` by Ctrl-click or by dragging across cells takes the brace with the table.
+
 ## 3.1.9
 
 - Backspace and Delete remove one visible item at a time; primes and empty `cases` blocks are deleted as one unit, and Undo restores the caret where it was.

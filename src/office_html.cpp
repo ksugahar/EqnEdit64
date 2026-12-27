@@ -545,6 +545,8 @@ std::string emit(const Xml &n) {
   if (name == "mfrac")
     return wrapped("f", wrapped("fPr", (n.attr("linethickness") == "0"
                                             ? "<m:type m:val=\"noBar\"/>"
+                                        : n.attr("bevelled") == "true"
+                                            ? "<m:type m:val=\"skw\"/>"
                                             : "") +
                                            control()) +
                             wrapped("num", child(0)) +

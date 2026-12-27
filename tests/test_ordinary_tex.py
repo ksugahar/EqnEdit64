@@ -1,0 +1,244 @@
+"""Ordinary TeX, structure identity and Office form of the shared tree.
+
+Guards: TeX written by people, by AI tools or by an earlier release keeps its
+    meaning when it is read; two templates never share one saved spelling;
+    selecting inside ``cases`` takes the whole block.
+Assumes: only the headless module; no window, clipboard or Office program.
+
+The round-trip fuzz starts from equations the editor built itself, so it can
+not see an input spelling the editor never writes.  These inputs are written
+out by hand for that reason.
+"""
+from __future__ import annotations
+
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "build"))
+
+from eqnedit_core import (  # noqa: E402
+    Equation, MAX_NESTING_DEPTH, tex_to_mathml, tex_to_office_mathml_fragment,
+)
+
+
+def compact(tex: str) -> str:
+    return "".join(tex.split())
+
+
+# (input, TeX that must be written back).  Spaces are ignored.
+SCRIPTED_BODIES = (
+    (r"\sum{x}^2", r"\sum x^{2}"),
+    (r"\sum{x}_i", r"\sum x_{i}"),
+    (r"\sum{x}_i^2+y", r"\sum x_{i}^{2}+y"),
+    (r"\int{x}^2 dx", r"\int x^{2}dx"),
+    (r"\int_0^1{f}^2dx", r"\int_{0}^{1}f^{2}dx"),
+    (r"\sqrt[\sum{x}^2]{y}", r"\sqrt[\sum x^{2}]{y}"),
+    # Exactly what 3.1.8 saved for the square of a subscripted term.
+    (r"\sum _{i = 1}^{n} {x_{i}}^{2}", r"\sum_{i=1}^{n}{{x_{i}}^{2}}"),
+    (r"\int {x_{i}}^{2}dx", r"\int{{x_{i}}^{2}dx}"),
+    (r"\sum{}^{a}/{}_{b}", r"\sum{{}^{a}/{}_{b}}"),
+    # A braced group without a script is still the whole body.
+    (r"\sum{x}a", r"\sum{x}a"),
+    (r"\sum{x^2}a", r"\sum{x^{2}}a"),
+    (r"\sum{x}{}^{2}", r"\sum{x}{}^{2}"),
+)
+
+
+def caret_point(equation: Equation) -> tuple[float, float]:
+    x, top, bottom = equation.caret_geometry()[:3]
+    return x, 0.5 * (top + bottom)
+
+
+def load(tex: str) -> Equation:
+    equation = Equation()
+    if not equation.load_latex(tex):
+        raise AssertionError(f"rejected {tex!r}")
+    return equation
+
+
+def main() -> int:
+    failures: list[str] = []
+    checks = 0
+
+    def expect(actual, expected, what: str) -> None:
+        nonlocal checks
+        checks += 1
+        if actual != expected:
+            failures.append(f"{what}: actual {actual!r}, expected {expected!r}")
+
+    for source, wanted in SCRIPTED_BODIES:
+        first = load(source)
+        expect(compact(first.latex()), compact(wanted), f"read {source!r}")
+        again = load(first.latex())
+        expect(again.latex(), first.latex(), f"second save of {source!r}")
+        expect(again.caret_stops(), first.caret_stops(),
+               f"structure after reopening {source!r}")
+    grouped = load(r"\sum{x}'")
+    expect(compact(grouped.latex()), r"\sumx^{\prime}", "apostrophe on a group")
+
+    # Reading must not repeat work per level.  Doubling per level would need
+    # 2^60 steps here; the bound is far above any linear reading time.
+    for opening, closing in ((r"{}^a/{", "}"), (r"{}^{a}/{}_{", "}^{c}"),
+                             (r"\sum{", "}^{2}")):
+        nested = "x"
+        for level in range(1, 61):
+            nested = opening + nested + closing
+            started = time.perf_counter()
+            load(nested)
+            if time.perf_counter() - started > 1.0:
+                break
+        expect(level, 60, f"levels of {opening!r} read within one second each")
+
+    # The depth limit counts operators in a root index as it counts them
+    # anywhere else, and both entry points agree at every depth.
+    for operator in (r"\sum ", r"\int ", r"\sqrt["):
+        tail = "]{y}" * (1 if operator != r"\sqrt[" else 0)
+        for count in range(MAX_NESTING_DEPTH - 4, MAX_NESTING_DEPTH + 6):
+            if operator == r"\sqrt[":
+                source = operator * count + "x" + "]{y}" * count
+            else:
+                source = r"\sqrt[" + operator * count + "x" + tail
+            opened = Equation().load_latex(source)
+            expect(opened, Equation().insert_latex(source),
+                   f"load and paste disagree on {count} x {operator!r}")
+            if count > MAX_NESTING_DEPTH:
+                expect(opened, False, f"{count} x {operator!r} in an index")
+            if count == MAX_NESTING_DEPTH - 4:
+                expect(opened, True, f"{count} x {operator!r} in an index")
+
+    # An overset accent stays above its base in both MathML forms.
+    for symbol, code in ((r"\smile", "2323"), (r"\frown", "2322")):
+        for convert in (tex_to_mathml, tex_to_office_mathml_fragment):
+            xml = convert(r"\overset{%s}{x}" % symbol)
+            expect(("<mover>" in xml, "<munder>" in xml, code in ascii(xml)),
+                   (True, False, True), f"{convert.__name__} of {symbol}")
+
+    # Different templates that look alike keep different spellings.
+    def script_with_prime(kind: str) -> Equation:
+        equation = Equation()
+        equation.insert_text("x")
+        equation.insert_template(kind)
+        equation.insert_latex(r"\prime")
+        equation.move_out()
+        return equation
+
+    def stacked(symbol: str) -> Equation:
+        equation = Equation()
+        equation.insert_template("over")
+        if not compact(equation.latex()).startswith(r"\overset{}{"):
+            raise AssertionError(f"over template is {equation.latex()!r}")
+        equation.insert_text("x")
+        equation.next_slot()
+        equation.insert_latex(symbol)
+        equation.move_out()
+        return equation
+
+    def separate_scripts() -> Equation:
+        equation = Equation()
+        equation.insert_template("sup")
+        equation.next_slot()
+        equation.insert_text("a")
+        while equation.move_out():
+            pass
+        equation.move_end()
+        equation.insert_text("/z")
+        equation.insert_template("sub")     # takes z as its base
+        equation.prev_slot()
+        equation.move_end()
+        equation.backspace()
+        while equation.move_out():
+            pass
+        if compact(equation.latex()).replace("{/}", "/") != "{}^{a}/{}_{}":
+            raise AssertionError(f"scripts around a slash: {equation.latex()!r}")
+        return equation
+
+    def apostrophe_after_body(power: bool) -> Equation:
+        equation = Equation()
+        equation.insert_template("sum")
+        while equation.latex() and not compact(equation.latex()).endswith("}x"):
+            equation.insert_text("x")
+            if compact(equation.latex()).endswith("}x"):
+                break
+            equation.undo()
+            if not equation.next_slot():
+                raise AssertionError("sum template has no body slot")
+        equation.move_out()
+        equation.insert_text("'")
+        if power:
+            equation.insert_template("sup")
+            equation.insert_text("2")
+            equation.move_out()
+        return equation
+
+    def letter_between() -> Equation:
+        equation = apostrophe_after_body(False)
+        equation.backspace()
+        equation.insert_text("w")
+        equation.insert_text("'")
+        return equation
+
+    lookalikes = {
+        "letter between a sum and an apostrophe": letter_between(),
+        "apostrophe after a sum": apostrophe_after_body(False),
+        "apostrophe with a power after a sum": apostrophe_after_body(True),
+        "superscript holding a prime": script_with_prime("sup"),
+        "decoration": load(r"x^{\prime}"),
+        "overset holding a frown": stacked(r"\frown"),
+        "overset holding a smile": stacked(r"\smile"),
+        "scripts around a slash": separate_scripts(),
+    }
+    for name, live in lookalikes.items():
+        reopened = load(live.latex())
+        expect(reopened.caret_stops(), live.caret_stops(),
+               f"{name} {live.latex()!r}")
+        expect(reopened.latex(), live.latex(), f"{name} spelling")
+        reopened.move_end()
+        while live.move_out():
+            pass
+        live.move_end()
+        live.backspace()
+        reopened.backspace()
+        expect(reopened.latex(), live.latex(), f"Backspace on {name}")
+
+    # `cases` is one structure for selection, whichever way it is selected.
+    for name, remove in (("Delete", lambda e: e.erase()),
+                         ("Backspace", lambda e: e.backspace()),
+                         ("selection delete", lambda e: e.delete_selection())):
+        block = Equation()
+        block.insert_text("a")
+        block.insert_template("cases")
+        block.insert_text("x")
+        block.select_containing_structure()
+        expect(r"\begin{cases}" in block.selection_latex(), True,
+               f"{name}: selected {block.selection_latex()!r}")
+        remove(block)
+        expect(compact(block.latex()), "a", f"{name} of selected cases")
+    dragged = load(r"a\begin{cases}x & y \\ z & w\end{cases}")
+    dragged.move_home()
+    dragged.move_right()        # after a
+    dragged.move_right()        # first cell
+    start = caret_point(dragged)
+    for _ in range(3):
+        dragged.next_slot()     # last cell
+    dragged.move_end()
+    end = caret_point(dragged)
+    dragged.begin_pointer_selection(*start)
+    dragged.extend_pointer_selection(*end)
+    dragged.end_pointer_selection()
+    expect(r"\begin{cases}" in dragged.selection_latex(), True,
+           f"drag across cells selected {dragged.selection_latex()!r}")
+    dragged.erase()
+    expect(compact(dragged.latex()), "a", "Delete after a drag across cells")
+
+    if failures:
+        print(f"FAIL  {len(failures)} of {checks}")
+        for failure in failures:
+            print("  " + failure)
+        return 1
+    print(f"ok    {checks} checks: ordinary TeX, look-alikes, cases selection")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

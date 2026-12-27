@@ -50,5 +50,21 @@ int main() {
                 math.find("<a:t") == std::string::npos,
                 "PowerPoint math text is not canonical m:t");
     }
+    /* Accents and slash fractions keep their form in Office XML. */
+    for (const std::string mark : {"\\smile", "\\frown"}) {
+        const auto math = latex_to_powerpoint_math("\\overset{" + mark + "}{x}");
+        require(math.find("<m:acc>") != std::string::npos &&
+                math.find("<m:limLow>") == std::string::npos,
+                "an overset accent moved below its base");
+    }
+    require(latex_to_powerpoint_math("{}^{a}/{}_{b}").find(
+                "<m:type m:val=\"skw\"/>") != std::string::npos,
+            "a slash fraction lost its slash");
+    require(latex_to_powerpoint_math("\\frac{a}{b}").find("<m:type") ==
+                std::string::npos,
+            "a stacked fraction gained a fraction type");
+    require(latex_to_powerpoint_math("\\sum{x}^2").find("<m:sSup>") !=
+                std::string::npos,
+            "a scripted operator body lost its exponent");
     std::cout << "PASS: fixed delimiter commands, TeX fixed points, styled fences and canonical math text\n";
 }

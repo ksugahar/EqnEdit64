@@ -707,6 +707,11 @@ bool Equation::extend_selection_to(const std::vector<CaretStep>& anchorPath,
         ++depth;
 
     std::vector<CaretStep> common(path_.begin(), path_.begin() + depth);
+    /* A drag between two cells of `cases` takes the brace with the table. */
+    if (is_cases_fence(parent_node(common))) {
+        common.pop_back();
+        --depth;
+    }
     NodeList* slot = slot_at(common);
     if (!slot) return false;
     const int size = int(slot->size());
@@ -759,8 +764,13 @@ bool Equation::select_containing_structure() {
         clear_selection();
         return false;
     }
-    const CaretStep container = path_.back();
+    CaretStep container = path_.back();
     std::vector<CaretStep> parentPath(path_.begin(), path_.end() - 1);
+    /* `cases` is one structure: never select its table without the brace. */
+    if (is_cases_fence(parent_node(parentPath))) {
+        container = parentPath.back();
+        parentPath.pop_back();
+    }
     NodeList* parent = slot_at(parentPath);
     if (!parent || container.child < 0 ||
         size_t(container.child) >= parent->size()) {

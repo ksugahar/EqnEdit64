@@ -144,6 +144,32 @@ static const EmbellFmt EMBELL_MAP[] = {
 };
 #define EMBELL_MAP_N (sizeof(EMBELL_MAP)/sizeof(EMBELL_MAP[0]))
 
+/* {}^{n}/{}_{d} is how a slash fraction is written.  The same three siblings
+ * typed one by one need another spelling. */
+static bool is_slash_between_scripts(const NodeList& nodes, size_t at,
+                                     size_t first, size_t last) {
+    if (at <= first || at + 1 >= last || !nodes[at - 1] || !nodes[at] ||
+        !nodes[at + 1] || nodes[at]->tag() != Node::kChar ||
+        nodes[at + 1]->tag() != Node::kScript)
+        return false;
+    const auto& bar = static_cast<const CharNode&>(*nodes[at]);
+    const auto& den = static_cast<const ScriptNode&>(*nodes[at + 1]);
+    if (bar.charCode != '/' || !bar.delimiterCommand.empty() ||
+        !den.base.empty() || !den.hasSub || den.hasSup)
+        return false;
+    if (nodes[at - 1]->tag() == Node::kScript) {
+        const auto& num = static_cast<const ScriptNode&>(*nodes[at - 1]);
+        return num.base.empty() && !num.hasSub && num.hasSup;
+    }
+    if (nodes[at - 1]->tag() == Node::kEmbell) {
+        const auto& num = static_cast<const EmbellNode&>(*nodes[at - 1]);
+        return num.content.empty() &&
+               (num.embellType == EM_PRIME || num.embellType == EM_DPRIME ||
+                num.embellType == EM_TPRIME || num.embellType == EM_BPRIME);
+    }
+    return false;
+}
+
 /* ============================================================
  * Emit NodeList → string
  * ============================================================ */
@@ -330,9 +356,14 @@ void LaTeXEmitter::emitSequence(const NodeList& nodes, size_t first,
         alphabetTypeface = -1;
     };
 
+    const Node* previous = nullptr;
     for (size_t i = first; i < last; ++i) {
         const auto& child = nodes[i];
         if (!child) continue;
+        const bool afterOperator =
+            previous && (previous->tag() == Node::kBigOp ||
+                         previous->tag() == Node::kIntegral);
+        previous = child.get();
         if (child->tag() == Node::kChar) {
             auto* ch = static_cast<const CharNode*>(child.get());
             if (ch->typeface == TF_TEXT) {
@@ -365,7 +396,16 @@ void LaTeXEmitter::emitSequence(const NodeList& nodes, size_t first,
         operatorBodyFollowed_ = false;
         for (size_t j = i + 1; j < last && !operatorBodyFollowed_; ++j)
             operatorBodyFollowed_ = nodes[j] != nullptr;
+        if (is_slash_between_scripts(nodes, i, first, last)) {
+            out += "{/}";
+            continue;
+        }
+        const size_t start = out.size();
         emitNode(child.get(), out);
+        /* An apostrophe right after a braced operator body would be read as
+         * a prime on that body; braces of its own keep it outside. */
+        if (afterOperator && start < out.size() && out[start] == '\'')
+            out.replace(start, 1, "{'}");
     }
     flushText();
     flushFunc();
@@ -723,6 +763,26 @@ static bool is_script_greedy_operator(const NodeList& nodes) {
     return tag == Node::kLim || tag == Node::kBigOp || tag == Node::kIntegral;
 }
 
+/* One to three \prime commands and nothing else. */
+static bool is_prime_marks(const std::string& s) {
+    static const std::string kPrime = "\\prime";
+    int count = 0;
+    for (size_t i = 0; i < s.size();) {
+        if (s[i] == ' ') { ++i; continue; }
+        if (s.compare(i, kPrime.size(), kPrime) != 0) return false;
+        i += kPrime.size();
+        ++count;
+    }
+    return count >= 1 && count <= 3;
+}
+
+static bool is_arc_mark(const std::string& s) {
+    const size_t first = s.find_first_not_of(' ');
+    if (first == std::string::npos) return false;
+    const std::string mark = s.substr(first, s.find_last_not_of(' ') - first + 1);
+    return mark == "\\frown" || mark == "\\smile";
+}
+
 void LaTeXEmitter::emitScript(const ScriptNode& script, std::string& out) {
     std::string base = emitNodes(script.base);
     /* An empty script base still needs an explicit TeX atom.  Emitting only
@@ -754,7 +814,9 @@ void LaTeXEmitter::emitScript(const ScriptNode& script, std::string& out) {
     }
     if (script.hasSup) {
         std::string sup = emitNodes(script.sup);
-        out += "^{"; out += sup; out += "}";
+        /* base^{\prime} alone is how the prime decoration is written. */
+        const bool plain = !script.hasSub && is_prime_marks(sup);
+        out += plain ? "^{{" : "^{"; out += sup; out += plain ? "}}" : "}";
     }
 }
 
@@ -955,8 +1017,11 @@ void LaTeXEmitter::emitEmbell(const EmbellNode& embell, std::string& out) {
 }
 
 void LaTeXEmitter::emitOverset(const OversetNode& stacked, std::string& out) {
+    const std::string over = emitNodes(stacked.over);
+    /* \overset{\frown} alone is how the arc decoration is written. */
+    const bool plain = !stacked.under && is_arc_mark(over);
     out += stacked.under ? "\\underset{" : "\\overset{";
-    out += emitNodes(stacked.over);
+    out += plain ? "{" : ""; out += over; out += plain ? "}" : "";
     out += "}{";
     out += emitNodes(stacked.base);
     out += "}";

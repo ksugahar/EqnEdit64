@@ -170,7 +170,7 @@ private:
         case EM_MBAR: mark = "_"; under = true; break;
         case EM_OBAR: mark = "&#x00AF;"; break;
         case EM_FROWN: mark = "&#x2322;"; break;
-        case EM_SMILE: mark = "&#x2323;"; under = true; break;
+        case EM_SMILE: mark = "&#x2323;"; break;
         /* The prime family is a suffix, not something to put over the base. */
         case EM_PRIME: return base + element("mo", "&#x2032;");
         case EM_DPRIME: return base + element("mo", "&#x2033;");
