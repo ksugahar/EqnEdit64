@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 3.1.13
 
 - An apostrophe is a prime on the item before it, as in TeX: `x'_i` is `x_i^{\prime}`, and so is one typed on the canvas after a letter, a function name, a script, a fraction or a bracket. Backspace takes one prime at a time. `{'}` is a separate apostrophe. `f'(x)` keeps its spelling when saved.
 - `x'` is copied to PowerPoint from the Windows edition with a superscript prime, as from the Web edition.

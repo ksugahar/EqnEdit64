@@ -1,7 +1,7 @@
 # EqnEdit64 GUI仕様
 
 - 仕様版: 1.0
-- 対象: EqnEdit64 3.1.12
+- 対象: EqnEdit64 3.1.13
 - 適用範囲: `dist\EqnEdit64.exe`
 
 この文書は、EqnEdit64の画面、操作、状態遷移、ファイル、クリップボード、
