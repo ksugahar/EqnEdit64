@@ -293,6 +293,19 @@ def main() -> int:
             shown = tex_to_mathml(saved)
             expect((sign in shown, relation in shown), (True, False),
                    f"{style} {sign} saved as {saved!r}")
+    # Only inside text braces does {} belong to the command before it.
+    for name in ("asciitilde", "asciicircum", "backslash"):
+        sign = r"\text" + name
+        for tail in ("{}^a/{}_b", "{}^2", "{}'", "{}_i"):
+            source = r"\text" + sign + tail
+            expect(ungrouped(source),
+                   ungrouped(r"\text{" + sign + "}" + tail),
+                   f"reading {source!r}")
+            expect(ungrouped(load(source).latex()), ungrouped(source),
+                   f"meaning of saved {source!r}")
+        fraction = tex_to_mathml(r"\frac" + sign + "{}x")
+        expect(fraction.index("</mfrac>") < fraction.index(">x<"),
+               True, rf"x after \frac{sign}{{}}")
     expect(compact(load(r"\mathbf{\wedge\sim}").latex()),
            r"\mathbf{\wedge}\mathbf{\sim}", "bold relations")
     for sign in "-*<>=+":

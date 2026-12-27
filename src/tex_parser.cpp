@@ -991,10 +991,11 @@ private:
         return line;
     }
 
-    /* The {} that ends such a command is part of it, not an empty group that
-     * would split the text around it. */
+    /* Inside the braces of a text argument the {} that ends such a command is
+     * part of it, not an empty group that would split the text around it.
+     * Elsewhere, as in \text\textasciitilde{}^a, it is a group of its own. */
     NodePtr text_sign(char sign) {
-        if (s_.compare(p_, 2, "{}") == 0) p_ += 2;
+        if (literalSpaceDepth_ > 0 && s_.compare(p_, 2, "{}") == 0) p_ += 2;
         return make_char(TF_TEXT, uint32_t(sign), sign);
     }
 

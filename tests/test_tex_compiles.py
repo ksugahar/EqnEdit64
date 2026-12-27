@@ -37,6 +37,7 @@ PACKAGES = {
     r"\because": "amssymb",
     r"\nexists": "amssymb",
     r"\varkappa": "amssymb",
+    r"\mho": "amssymb",
     r"\mathbb": "amsfonts",
     r"\mathfrak": "amsfonts",
     r"\bm": "bm",
@@ -50,6 +51,12 @@ BASE = ["amsmath"]
 EXTRA = sorted(set(PACKAGES.values()))
 
 
+def saved(source):
+    equation = E.Equation()
+    equation.load_latex(source)
+    return equation.latex()
+
+
 def pieces():
     out = [("symbol %s" % s, s) for s in E.symbol_commands()]
     out.extend([
@@ -58,7 +65,8 @@ def pieces():
         ("alphabet mathbf", r"\mathbf{x}"),
         ("bold digits and signs", r"\mathbf{0.5=\%\{\}\#\$\_\&(/)}"),
         ("styled caret and tilde",
-         r"\mathbf{\textasciicircum\textasciitilde}\mathrm{\textasciicircum}"),
+         saved(r"\mathbf{\textasciicircum\textasciitilde}"
+               r"\mathrm{\textasciicircum}")),
         ("alphabet mathsf", r"\mathsf{x}"),
         ("alphabet mathtt", r"\mathtt{x}"),
         ("alphabet mathcal", r"\mathcal{X}"),
@@ -77,7 +85,8 @@ def pieces():
 
 
 def undefined(items, packages, workdir):
-    """Which items pdflatex cannot typeset, and the token it choked on."""
+    """Which items pdflatex cannot typeset, and the token it choked on, or
+    the message when the error is not an undefined command."""
     head = ["\\documentclass[12pt]{article}"]
     head += ["\\usepackage{%s}" % p for p in packages]
     head.append("\\begin{document}")
@@ -101,16 +110,22 @@ def undefined(items, packages, workdir):
 
     lines = text.splitlines()
     bad = {}
-    for match in re.finditer(r"! Undefined control sequence\.(.*?)l\.(\d+)",
-                             contents, re.S):
-        line_no = int(match.group(2))
+    for match in re.finditer(r"^! (.*?)$(.*?)^l\.(\d+)", contents,
+                             re.S | re.M):
+        message = match.group(1).strip()
+        line_no = int(match.group(3))
         label = None
         for back in range(min(line_no, len(lines)) - 1, -1, -1):
             if lines[back].startswith("% CHECK "):
                 label = lines[back][len("% CHECK "):]
                 break
-        token = re.findall(r"(\\[A-Za-z]+)\s*$", match.group(1).strip())
-        bad[label or ("line %d" % line_no)] = token[-1] if token else "?"
+        label = label or ("line %d" % line_no)
+        if message != "Undefined control sequence.":
+            missing = re.search(r"Command (\\[A-Za-z]+) not provided", message)
+            bad.setdefault(label, missing.group(1) if missing else message)
+            continue
+        token = re.findall(r"(\\[A-Za-z]+)\s*$", match.group(2).strip())
+        bad[label] = token[-1] if token else "?"
     return bad
 
 
@@ -127,7 +142,7 @@ def main() -> int:
     # With every package loaded, nothing at all may be undefined.
     with_all = undefined(items, BASE + EXTRA, work)
     for label, token in sorted(with_all.items()):
-        failures.append("%s emits %s, which no package defines" % (label, token))
+        failures.append("%s does not compile: %s" % (label, token))
 
     # With amsmath alone, exactly the recorded dependencies may fail.
     bare = undefined(items, BASE, work)
