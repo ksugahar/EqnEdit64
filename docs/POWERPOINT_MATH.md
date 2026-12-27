@@ -49,8 +49,8 @@ characters without stretching; they are outside the stretchable-fence gate.
 
 ## Validation and limits
 
-The declared corpus has 79 fixtures: 76 clipboard comparisons and 3 exclusions;
-strict OOXML requires 76 checked native fragments and 3 rejections.
+The declared corpus has 83 fixtures: 80 clipboard comparisons and 3 exclusions;
+strict OOXML requires 80 checked native fragments and 3 rejections.
 The big-family fixture independently checks all 16 commands and
 all four fixed run sizes in both clipboard HTML and DrawingML.
 Run grouping, control formatting and dialect-specific vertical layout are

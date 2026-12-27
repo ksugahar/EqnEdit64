@@ -36,6 +36,9 @@ def test_native_corpus_contract_is_complete():
     rejected = {item["id"] for item in combined if item.get("coverage") == "excluded"}
     assert rejected == {"boxed", "cancel", "binom"}
     assert len(combined) - len(rejected) == 80
+    schema = (ROOT / "tests/ooxml_schema/Program.cs").read_text("utf-8")
+    assert f"corpus.Count != {len(combined)} " in schema
+    assert f"fragments != {len(combined) - len(rejected)} " in schema
 
 
 def _draft_module():

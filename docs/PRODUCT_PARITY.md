@@ -170,7 +170,7 @@ The byte gate compares literal UTF-8 inside the conditional Office branch, exclu
 CF_HTML offsets, envelopes, SourceURL and non-Office fallback. It never normalizes the
 compared payload. Producers canonicalize named colours and merge adjacent equal-style
 runs before publication; text, namespace, scripts, colour, styles and rows remain checked.
-The current corpus declares 76 covered fixtures and 3 exclusions: boxed, cancel and binom.
+The current corpus declares 80 covered fixtures and 3 exclusions: boxed, cancel and binom.
 Unsupported native constructs are not counted as equivalent.
 
 The Windows wire gate reads actual native and browser clipboards, checks them against
