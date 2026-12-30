@@ -64,11 +64,24 @@ READ = (
     (r"A\xrightarrow[g]{f}B",
      r"A\underset{g}{\overset{f}{\rightarrow}}B"),
     # Spaces keep their width.
+    (r"\cfrac[]{a}{b}", r"\frac{a}{b}"), (r"\cfrac[ l ]{a}{b}", r"\frac{a}{b}"),
+    # A bracket that is no option of its environment is content.
+    (r"\begin{aligned}{[r]}&=x\end{aligned}", ALIGNED % "[r]&=x"),
+    (r"\begin{aligned}{[t]}&=x\end{aligned}", ALIGNED % "[t]&=x"),
+    (r"\begin{split}[t]&=x\end{split}", ALIGNED % "[t]&=x"),
+    (r"a\\[\alpha]b", ALIGNED % r"a\\[\alpha]b"),
+    (r"a\\[2\pi]b", ALIGNED % r"a\\[2\pi]b"),
+    (r"a\\[3PT]b", ALIGNED % r"a\\b"),
+    (r"a\\[1em plus 2pt minus 1fil]b", ALIGNED % r"a\\b"),
+    (r"a\hspace{1em plus 2pt}b", r"a\hspace{1em}b"),
+    (r"a\hspace{1 true cm}b", r"a\hspace{1cm}b"),
+    (r"\begin{rcases}a&b\end{rcases}",
+     r"\left." + MATRIX % "a&b" + r"\right\}"),
+    (r"a\pmod{n}", r"a\left(\operatorname{mod}\,n\right)"),
     (r"a\hspace{2cm}b", r"a\hspace{2cm}b"),
     (r"a\hspace*{ -1.5 em }b", r"a\hspace{-1.5em}b"),
     (r"a\kern2pt b", r"a\hspace{2pt}b"), (r"a\mkern-3mu b", r"a\mspace{-3mu}b"),
     (r"a\mspace{18mu}b", r"a\mspace{18mu}b"),
-    (r"\operatorname*{argmax}_x f", r"{\operatorname{argmax}}_{x}f"),
     # A comment is no content, whatever it holds.
     ("$x$ % note", "x"), ("% first {\n$$x+1$$", "x+1"),
     ("a% \\\\ {\n+b", "a+b"), ("x\\% y", r"x\%y"),
@@ -85,6 +98,10 @@ LOST = (
     (r"\begin{array}{c}\hline a\end{array}", [r"\hline"]),
     (r"\hspace{\textwidth}x", [r"\hspace"]), (r"\eqref{eq:1}", [r"\eqref"]),
     (r"\begin{tikzpicture}x\end{tikzpicture}", [r"\begin{tikzpicture}"]),
+    (r"\mathop{x}\limits_a", [r"\mathop"]), (r"\mathrel{x}", [r"\mathrel"]),
+    (r"\operatorname*{argmax}_x f", [r"\operatorname*"]),
+    ("".join("\\z" + chr(97 + i // 26) + chr(97 + i % 26) for i in range(99)),
+     ["\\za" + chr(97 + i) for i in range(20)] + ["..."]),
     (r"\begin{gather*}a\\b\end{gather*}", []), (r"\frac{a}{b}\nonumber", []),
 )
 
@@ -92,6 +109,11 @@ PASTED = (
     ("a+\\begin{equation}b\\end{equation}+c",
      "a+\\begin{equation}b\\end{equation}+c"),
     ("As shown,\n\\begin{equation}E=mc^{2}\\end{equation}\nwhere", "E=mc^{2}"),
+    ("α+\\begin{equation}b\\end{equation}+c",
+     "α+\\begin{equation}b\\end{equation}+c"),
+    ("abc+\\begin{equation}b\\end{equation}",
+     "abc+\\begin{equation}b\\end{equation}"),
+    ("Voilà \\begin{equation}x\\end{equation}", "x"),
     ("次式\\begin{equation}x\\end{equation}", "x"),
     ("% \\begin{equation}old\\end{equation}\n\\begin{equation}x\\end{equation}",
      "x"),
@@ -133,8 +155,8 @@ def main() -> int:
         again = Equation()
         expect(again.load_latex(saved), True, f"reopen {saved!r}")
         expect(again.latex(), saved, f"second save of {source!r}")
-        if not re.search(r"\{[^{}]*\\(over|choose|atop)", source):
-            # The braces that only bound an infix command are not saved.
+        if not re.search(r"\{[^{}]*\\(over|choose|atop)|\{\[", source):
+            # Braces that only group are not saved.
             expect(again.caret_stops(), first.caret_stops(),
                    f"structure of {source!r}")
         ET.fromstring(tex_to_svg(source))
@@ -157,7 +179,7 @@ def main() -> int:
     expect(compact(equation.latex()), "a+b+c", "equation inside a formula")
 
     # Nothing to insert leaves the selection alone.
-    for nothing in ("% note", r"\label{a}", "", " "):
+    for nothing in ("% note", r"\label{a}", "", " ", r"{\label{a}}", "{{}}"):
         equation = Equation()
         equation.load_latex("abc")
         equation.select_all()
@@ -178,6 +200,18 @@ def main() -> int:
         expect(space(r"\hspace{%s}" % length), em, f"width of {length}")
     expect(space(r"\mspace{18mu}"), 1.0, "width of 18mu")
 
+    # The canvas and the picture leave the same room.
+    def drawn(tex: str) -> float:
+        equation = Equation()
+        equation.load_latex(tex)
+        return equation.metrics()[0]
+
+    for tex, em in ((r"a\hspace{2em}b", 2.0), (r"a\hspace{-9em}b", -3 / 18),
+                    (r"a\mspace{9mu}b", 0.5)):
+        wide = drawn(tex) - drawn("ab")
+        expect(round(wide / (drawn(r"a\quad b") - drawn("ab")), 2),
+               round(em, 2), f"room drawn for {tex!r}")
+
     # The picture is as wide as its ink; an italic f leans past its advance.
     for source in ("f", "x+f", r"\frac{f}{f}", "abc"):
         equation = Equation()
@@ -189,6 +223,7 @@ def main() -> int:
     # Beyond the limit: refused by every entry, whatever nests, however deep.
     for opening, closing in ((r"\sqrt{", "}"), (r"\sqrt ", ""), (r"\hat ", ""),
                              (r"\frac 1", ""), (r"\sum ", ""), ("{", "}"),
+                             (r"a\over ", ""), (r"a\choose ", ""),
                              (r"\left(", r"\right)")):
         for count in (MAX_NESTING_DEPTH + 5, 3000, 30000):
             if opening == "{" and count < 3000:

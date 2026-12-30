@@ -23,6 +23,23 @@ int main() {
             }
         }
     }
+    /* Strict export reads names as written and skips comments. */
+    for (const auto& strict : {
+            std::pair<const char*, bool>{"\\begin{align*}a&=b\\end{align*}", true},
+            {"x % {\n+y", true}, {"\\begin{matrix*}x\\end{matrix*}", false},
+            {"\\begin{matrix*}x\\end{matrix}", false},
+            {"\\begin{array}{c}x\\end{array}", false},
+            {"\\binom{n}{k}", false}, {"\\phantom{x}", false}}) {
+        std::string error;
+        const bool accepted =
+            eqnedit::parse_latex(strict.first, nullptr, &error, true) != nullptr;
+        if (accepted != strict.second) {
+            std::cerr << "Strict export of " << strict.first << ": accepted "
+                      << accepted << ", expected " << strict.second << ' '
+                      << error << '\n';
+            return 5;
+        }
+    }
     for (const char* input : {"f'(x)", "x''", "x'''", "x'^{2}"}) {
         if (eqnedit::tree_to_latex(*eqnedit::parse_latex(input)) != input) {
             std::cerr << "Legacy prime spelling changed: " << input << '\n';

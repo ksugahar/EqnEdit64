@@ -135,8 +135,11 @@ private:
     /* A command that is read past without being kept.  The editor tells the
      * user, because saving the document would lose it. */
     NodePtr ignore_command(const std::string& cmd) {
-        if (std::find(ignored_.begin(), ignored_.end(), cmd) == ignored_.end())
-            ignored_.push_back(cmd);
+        /* Enough names to tell the user; a damaged paste can hold thousands. */
+        constexpr size_t kNamed = 20;
+        if (ignored_.size() <= kNamed &&
+            std::find(ignored_.begin(), ignored_.end(), cmd) == ignored_.end())
+            ignored_.push_back(ignored_.size() < kNamed ? cmd : "...");
         return nullptr;
     }
 
@@ -276,8 +279,14 @@ private:
 
     NodeList parse_seq(Ctx ctx) {
         NodeList out = parse_run(ctx);
+        int levels = 0;
         for (std::string cmd = peek_command(); is_infix(cmd);
              cmd = peek_command()) {
+            /* Each command puts all before it one level down. */
+            if (++levels > kMaxNestingDepth) {
+                refuse_depth();
+                return {};
+            }
             eat_command(cmd.c_str());
             NodeList below = parse_run(ctx);
             NodePtr whole;
@@ -863,7 +872,7 @@ private:
         if (cmd == "\\frac" || cmd == "\\dfrac" || cmd == "\\tfrac" ||
             cmd == "\\cfrac") {
             /* \cfrac[l]: the side the numerator is set on, not its content. */
-            if (cmd == "\\cfrac") skip_letters_option();
+            if (cmd == "\\cfrac") skip_bracket_option();
             auto f = std::make_unique<FracNode>();
             f->numer = parse_arg();
             f->denom = parse_arg();
@@ -919,9 +928,7 @@ private:
             (void)parse_arg();
             return ignore_command(cmd);
         }
-        /* These only class or place their argument; it is drawn unchanged. */
-        if (cmd == "\\mathop" || cmd == "\\mathbin" || cmd == "\\mathrel" ||
-            cmd == "\\ensuremath") {
+        if (cmd == "\\ensuremath") {
             (void)refuse_approximation(cmd);
             return nullptr;
         }
@@ -1027,7 +1034,12 @@ private:
         if (cmd == "\\textasciicircum") return make_char(TF_TEXT, '^', '^');
         if (cmd == "\\textasciitilde") return make_char(TF_TEXT, '~', '~');
         if (cmd == "\\operatorname") {
-            skip_star();
+            /* The star sets limits below the name, which has no node. */
+            skip_space();
+            if (peek() == '*') {
+                ++p_;
+                ignore_command("\\operatorname*");
+            }
             return styled_group(TF_FUNCTION);
         }
         if (cmd == "\\mathord")
@@ -1161,15 +1173,24 @@ private:
         if (peek() == '*') ++p_;
     }
 
-    /* A position option such as [t] or [l], which is no content. */
-    void skip_letters_option() {
+    /* A one-letter position option such as [t], on the line of its command.
+     * On the next line it is content: that is how the editor saves a cell
+     * that starts with a bracket. */
+    void skip_position_option(const char* letters) {
+        size_t at = p_;
+        while (at < s_.size() && (s_[at] == ' ' || s_[at] == '\t')) ++at;
+        if (at + 2 < s_.size() && s_[at] == '[' && s_[at + 1] &&
+            std::strchr(letters, s_[at + 1]) && s_[at + 2] == ']')
+            p_ = at + 3;
+    }
+
+    /* \cfrac[l]: in TeX a bracket here is always the option. */
+    void skip_bracket_option() {
         const size_t save = p_;
         skip_space();
         if (peek() == '[') {
-            ++p_;
-            size_t letters = 0;
-            while (std::strchr("lcrtb", peek()) && peek()) { ++p_; ++letters; }
-            if (letters && peek() == ']') { ++p_; return; }
+            const size_t close = s_.find(']', p_);
+            if (close != std::string::npos) { p_ = close + 1; return; }
         }
         p_ = save;
     }
@@ -1187,9 +1208,34 @@ private:
         }
     }
 
-    /* A TeX length: -1.5em, 3 pt, 18mu, 0.5\baselineskip.  Empty, with
-     * nothing consumed, when the text is no length. */
-    std::string read_length() {
+    /* The registers TeX keeps lengths in.  Any other command, as in
+     * \\[\alpha], is part of the equation. */
+    static bool is_length_register(const std::string& cmd) {
+        static const char* kNames[] = {
+            "\\jot", "\\baselineskip", "\\normalbaselineskip", "\\lineskip",
+            "\\smallskipamount", "\\medskipamount", "\\bigskipamount",
+            "\\parskip", "\\parindent", "\\textwidth", "\\linewidth",
+            "\\columnwidth", "\\hsize", "\\textheight", "\\arraycolsep",
+            "\\tabcolsep", "\\abovedisplayskip", "\\belowdisplayskip",
+            "\\fboxsep", "\\unitlength", "\\arrayrulewidth"};
+        for (const char* name : kNames)
+            if (cmd == name) return true;
+        return false;
+    }
+
+    /* The next letters, whatever their case, if they spell `word`. */
+    bool eat_word(const char* word) {
+        const size_t n = std::strlen(word);
+        for (size_t i = 0; i < n; ++i)
+            if ((peek(i) | 0x20) != word[i]) return false;
+        p_ += n;
+        return true;
+    }
+
+    /* A TeX length: -1.5em, 3 PT, 18mu, 0.5\baselineskip.  Empty, with
+     * nothing consumed, when the text is no length.  With `glue` the stretch
+     * that may follow, plus 2pt minus 1fil, is read past. */
+    std::string read_length(bool glue) {
         const size_t save = p_;
         std::string out;
         skip_space();
@@ -1205,17 +1251,30 @@ private:
             ++p_;
         }
         skip_space();
-        if (peek() == '\\' && is_letter(peek(1))) return out + read_command();
         static const char* kUnits[] = {"em", "ex", "mu", "pt", "bp", "mm",
                                        "cm", "in", "pc", "dd", "cc", "sp"};
-        if (digits)
+        bool found = false;
+        if (peek() == '\\' && is_letter(peek(1))) {
+            const std::string name = read_command();
+            found = is_length_register(name);
+            out += name;
+        } else if (digits) {
+            if (eat_word("true")) skip_space();
             for (const char* unit : kUnits)
-                if (s_.compare(p_, 2, unit) == 0) {
-                    p_ += 2;
-                    return out + unit;
-                }
-        p_ = save;
-        return {};
+                if (!found && eat_word(unit)) { out += unit; found = true; }
+        }
+        if (!found) { p_ = save; return {}; }
+        while (glue) {
+            const size_t end = p_;
+            skip_space();
+            if (!eat_word("plus") && !eat_word("minus")) { p_ = end; break; }
+            if (!read_length(false).empty()) continue;
+            skip_space();
+            while (is_digit(peek()) || peek() == '.' || peek() == '-') ++p_;
+            if (!eat_word("fil")) { p_ = end; break; }
+            while (eat_word("l")) {}
+        }
+        return out;
     }
 
     /* \hspace{1cm}, \mspace{3mu}, \kern 2pt: one space of that width. */
@@ -1227,7 +1286,8 @@ private:
             skip_space();
             if (peek() == '{') ++p_;
         }
-        const std::string length = read_length();
+        const std::string length =
+            read_length(cmd != "\\kern" && cmd != "\\mkern");
         if (braced && !length.empty()) {
             skip_space();
             if (peek() == '}') ++p_;
@@ -1253,7 +1313,7 @@ private:
         while (peek() == ' ' || peek() == '\t') ++p_;
         if (peek() == '[') {
             ++p_;
-            if (!read_length().empty()) {
+            if (!read_length(true).empty()) {
                 skip_space();
                 if (peek() == ']') { ++p_; return; }
             }
@@ -1561,18 +1621,21 @@ private:
         if (env == "array" || env == "subarray") {
             if (rejectUnsupported_)
                 error_ = "Unsupported TeX environment: " + written;
-            skip_letters_option();
+            skip_position_option("tcb");
             skip_braced_setting();
             env = "matrix";
         } else if (env == "alignat" || env == "alignedat" ||
                    env == "xalignat") {
-            skip_letters_option();
+            skip_position_option("tcb");
             skip_braced_setting();
             env = "aligned";
-        } else if (env == "aligned" || env == "gathered" || env == "split" ||
-                   (env.size() >= 6 && written.back() == '*' &&
-                    env.compare(env.size() - 6, 6, "matrix") == 0)) {
-            skip_letters_option();
+        } else if (env == "aligned" || env == "gathered") {
+            skip_position_option("tcb");
+        } else if (env.size() >= 6 && written.back() == '*' &&
+                   env.compare(env.size() - 6, 6, "matrix") == 0) {
+            if (rejectUnsupported_)
+                error_ = "Unsupported TeX environment: " + written;
+            skip_position_option("lcr");
         } else if (env == "flalign") {
             env = "aligned";
         } else if (env == "smallmatrix") {
@@ -1593,8 +1656,9 @@ private:
         /* cases is a left brace around a table, and its second column is the
          * condition.  Flattening the row into one line silently merged
          * "x" and "x > 0", so it goes through the matrix path. */
-        const bool is_cases = (env == "cases" || env == "rcases");
-        if (is_cases) fence = tmBRACE;
+        const bool is_cases = (env == "cases");
+        const bool is_rcases = (env == "rcases");
+        if (is_cases || is_rcases) fence = tmBRACE;
 
         const bool is_equation =
             (env == "equation" || env == "displaymath" || env == "math");
@@ -1615,7 +1679,7 @@ private:
                 if (cellExpectedAfterAmpersand)
                     rows.back().emplace_back();
                 eat_command("\\end");
-                if (read_env_name() != env && rejectUnsupported_)
+                if (read_env_name() != written && rejectUnsupported_)
                     error_ = "Mismatched TeX environment";
                 closed = true;
                 break;
@@ -1643,7 +1707,7 @@ private:
             }
             if (peek_command() == "\\end") {
                 eat_command("\\end");
-                if (read_env_name() != env && rejectUnsupported_)
+                if (read_env_name() != written && rejectUnsupported_)
                     error_ = "Mismatched TeX environment";
                 closed = true;
                 break;
@@ -1683,8 +1747,11 @@ private:
             if (fence < 0) return m;
             auto f = std::make_unique<FenceNode>();
             f->selector = fence;
-            /* cases opens a brace and never closes it; rcases the reverse. */
-            if (is_cases) f->variation = env == "rcases" ? 2 : 1;
+            /* cases opens a brace and never closes it.  rcases only closes
+             * one; its rows are a plain matrix, because the cases layout is
+             * saved as `cases`, which brings the opening brace along. */
+            if (is_cases) f->variation = 1;
+            if (is_rcases) f->variation = 2;
             f->content.push_back(std::move(m));
             return f;
         }
@@ -1786,16 +1853,17 @@ bool has_top_level_row_break(const std::string& source) {
 std::string without_controls(const std::string& in) {
     std::string out;
     out.reserve(in.size());
-    for (size_t i = 0; i < in.size(); ++i) {
-        if (!is_forbidden_control(static_cast<unsigned char>(in[i]))) {
-            out += in[i];
+    enum { kPlain, kSlash, kWord } state = kPlain;
+    for (const char c : in) {
+        if (is_forbidden_control(static_cast<unsigned char>(c))) {
+            if (state != kPlain) out += ' ';
+            state = kPlain;
             continue;
         }
-        size_t word = out.size();
-        while (word > 0 && is_letter(out[word - 1])) --word;
-        size_t slashes = 0;
-        while (slashes < word && out[word - 1 - slashes] == '\\') ++slashes;
-        if (slashes % 2) out += ' ';
+        out += c;
+        if (state == kSlash) state = is_letter(c) ? kWord : kPlain;
+        else if (c == '\\') state = kSlash;
+        else if (state == kWord && !is_letter(c)) state = kPlain;
     }
     return out;
 }

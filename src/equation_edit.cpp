@@ -1755,13 +1755,22 @@ void Equation::insert_text_typeface(const std::string& utf8,
     }
 }
 
+/* False for nothing, and for groups that hold nothing. */
+static bool has_content(const NodeList& list) {
+    for (const auto& node : list)
+        if (node && (node->tag() != Node::kLine ||
+                     has_content(static_cast<const LineNode&>(*node).children)))
+            return true;
+    return false;
+}
+
 bool Equation::insert_latex(const std::string& latex) {
     lastError_.clear();
     std::unique_ptr<LineNode> parsed =
         parse_latex(latex, nullptr, &lastError_, false, &ignored_);
     if (!lastError_.empty()) return false;
     if (!parsed) return false;
-    if (parsed->children.empty()) {
+    if (!has_content(parsed->children)) {
         /* Only a comment, a label or nothing: there is nothing to put in the
          * place of a selection, so the selection stays. */
         lastError_ = "no-equation-content";

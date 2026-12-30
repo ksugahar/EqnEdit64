@@ -241,18 +241,43 @@ bool read_file(const std::wstring& path, std::string& out) {
     return true;
 }
 
+/* Set by the hidden file check only: that many writes stop half-way. */
+int g_failingWrites = 0;
+
 bool write_all(HANDLE f, const std::string& data) {
     LARGE_INTEGER start{};
     DWORD wrote = 0;
+    const bool cut = g_failingWrites > 0 && g_failingWrites--;
+    const DWORD size = DWORD(cut ? data.size() / 2 : data.size());
     return SetFilePointerEx(f, start, nullptr, FILE_BEGIN) &&
-           (data.empty() ||
-            (WriteFile(f, data.data(), DWORD(data.size()), &wrote, nullptr) &&
-             size_t(wrote) == data.size())) &&
-           SetEndOfFile(f) && FlushFileBuffers(f);
+           (!size || (WriteFile(f, data.data(), size, &wrote, nullptr) &&
+                      wrote == size)) &&
+           !cut && SetEndOfFile(f) && FlushFileBuffers(f);
 }
 
-/* Write over the file itself, for a folder that takes no second file.  The
- * old bytes stay in memory and go back when the new ones do not fit. */
+/* The copy of the old contents after a save that could not be undone. */
+std::wstring g_rescuedCopy;
+
+/* A copy in the temporary folder, or an empty path. */
+std::wstring write_rescue_copy(const std::string& data) {
+    wchar_t folder[MAX_PATH] = {}, name[MAX_PATH] = {};
+    if (!GetTempPathW(MAX_PATH, folder) ||
+        !GetTempFileNameW(folder, L"eqb", 0, name)) return {};
+    HANDLE f = CreateFileW(name, GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
+                           FILE_ATTRIBUTE_NORMAL, nullptr);
+    DWORD wrote = 0;
+    const bool ok = f != INVALID_HANDLE_VALUE &&
+        WriteFile(f, data.data(), DWORD(data.size()), &wrote, nullptr) &&
+        size_t(wrote) == data.size() && FlushFileBuffers(f);
+    if (f != INVALID_HANDLE_VALUE) CloseHandle(f);
+    if (ok) return name;
+    DeleteFileW(name);
+    return {};
+}
+
+/* Write over the file itself, for a folder that takes no second file.  A copy
+ * of the old contents lies in the temporary folder before the first byte
+ * changes; it stays there if they cannot be put back. */
 bool write_in_place(const std::wstring& path, const std::string& data) {
     HANDLE f = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, 0,
                            nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -264,11 +289,17 @@ bool write_in_place(const std::wstring& path, const std::string& data) {
     ok = ok && (before.empty() ||
                 (ReadFile(f, before.data(), DWORD(before.size()), &got, nullptr) &&
                  size_t(got) == before.size()));
+    std::wstring copy;
+    if (ok && !before.empty()) {
+        copy = write_rescue_copy(before);
+        ok = !copy.empty();
+    }
     if (ok && !write_all(f, data)) {
         ok = false;
-        write_all(f, before);
+        if (!write_all(f, before)) { g_rescuedCopy = copy; copy.clear(); }
     }
     CloseHandle(f);
+    if (!copy.empty()) DeleteFileW(copy.c_str());
     return ok;
 }
 
@@ -298,6 +329,12 @@ bool write_file(const std::wstring& path, const std::string& data) {
     if (f == INVALID_HANDLE_VALUE) return write_in_place(path, data);
     const bool written = write_all(f, data);
     CloseHandle(f);
+    /* The new file takes the place of the old one, hidden or not. */
+    const DWORD old = GetFileAttributesW(path.c_str());
+    if (old != INVALID_FILE_ATTRIBUTES &&
+        (old & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)))
+        SetFileAttributesW(temp.c_str(),
+            old & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM));
     if (written && MoveFileExW(temp.c_str(), path.c_str(),
                     MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
         return true;
@@ -322,39 +359,52 @@ std::wstring ignored_text(const std::vector<std::string>& commands) {
 }
 
 /* A hidden file check: neither route may touch another file or lose the old
- * contents when the new ones cannot be written. */
+ * contents when the new ones cannot be written.  It works in a folder of its
+ * own that it has just made. */
 int file_safety_self_test() {
-    wchar_t folder[MAX_PATH] = {}, name[MAX_PATH] = {};
-    if (!GetTempPathW(MAX_PATH, folder) ||
-        !GetTempFileNameW(folder, L"eqs", 0, name)) return 1;
-    const std::wstring path = name, neighbour = path + L".eq~";
+    wchar_t temp[MAX_PATH] = {};
+    if (!GetTempPathW(MAX_PATH, temp)) return 1;
+    const std::wstring folder = std::wstring(temp) + L"eqnedit64-check-" +
+        std::to_wstring(GetCurrentProcessId()) + L"-" +
+        std::to_wstring(GetTickCount64());
+    if (!CreateDirectoryW(folder.c_str(), nullptr)) return 1;
+    const std::wstring path = folder + L"\\a.tex", neighbour = path + L".eq~";
     const auto holds = [](const std::wstring& file, const char* wanted) {
         std::string actual;
         return read_file(file, actual) && actual == wanted;
     };
-    int result = 0;
-    if (!write_in_place(path, "a long first text") ||
-        !holds(path, "a long first text")) result = 2;
-    else if (!write_in_place(path, "short") || !holds(path, "short")) result = 3;
-    else if (!write_in_place(neighbour, "mine")) result = 4;
-    else if (!write_file(path, "saved") || !holds(path, "saved") ||
-             !holds(neighbour, "mine")) result = 5;
-    else if (GetFileAttributesW((path + L".eq1~").c_str()) !=
-             INVALID_FILE_ATTRIBUTES) result = 6;
-    else {
-        /* Another program has the file open: the save is refused and the old
-         * text stays. */
-        HANDLE other = CreateFileW(path.c_str(), GENERIC_READ,
-            FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
-        if (other == INVALID_HANDLE_VALUE) result = 7;
-        else {
-            if (write_in_place(path, "refused while open")) result = 8;
-            CloseHandle(other);
-            if (!result && !holds(path, "saved")) result = 9;
-        }
-    }
+    const auto check = [&]() {
+        if (!write_in_place(path, "a long first text") ||
+            !holds(path, "a long first text")) return 2;
+        if (!write_in_place(path, "short") || !holds(path, "short")) return 3;
+        if (!write_in_place(neighbour, "mine")) return 4;
+        SetFileAttributesW(path.c_str(), FILE_ATTRIBUTE_HIDDEN);
+        if (!write_file(path, "saved") || !holds(path, "saved") ||
+            !holds(neighbour, "mine")) return 5;
+        if (GetFileAttributesW((path + L".eq1~").c_str()) !=
+            INVALID_FILE_ATTRIBUTES) return 6;
+        if (!(GetFileAttributesW(path.c_str()) & FILE_ATTRIBUTE_HIDDEN)) return 7;
+        SetFileAttributesW(path.c_str(), FILE_ATTRIBUTE_NORMAL);
+        g_failingWrites = 1;            /* the old text is put back */
+        if (write_in_place(path, "too long for the disk") ||
+            !holds(path, "saved") || !g_rescuedCopy.empty()) return 8;
+        g_failingWrites = 2;            /* not even that: the copy remains */
+        if (write_in_place(path, "too long for the disk") ||
+            g_rescuedCopy.empty() || !holds(g_rescuedCopy, "saved")) return 9;
+        g_failingWrites = 1;            /* the usual route keeps the target */
+        std::string before, after;
+        read_file(path, before);
+        if (write_file(path, "a new text") || !read_file(path, after) ||
+            before != after) return 10;
+        return 0;
+    };
+    const int result = check();
+    g_failingWrites = 0;
+    if (!g_rescuedCopy.empty()) DeleteFileW(g_rescuedCopy.c_str());
+    g_rescuedCopy.clear();
     DeleteFileW(path.c_str());
     DeleteFileW(neighbour.c_str());
+    RemoveDirectoryW(folder.c_str());
     return result;
 }
 
@@ -1204,8 +1254,11 @@ bool save_document(bool saveAs) {
     }
     if (!write_file(path, tex_document())) {
         debug_event("file.save.failed", utf8_wide(path));
-        MessageBoxW(g.main, L"TeXファイルを保存できませんでした。",
-                    kTitle, MB_ICONERROR);
+        std::wstring text = L"TeXファイルを保存できませんでした。";
+        if (!g_rescuedCopy.empty())
+            text += L"\n\n保存前の内容は、次のファイルに残してあります。\n" + g_rescuedCopy;
+        g_rescuedCopy.clear();
+        MessageBoxW(g.main, text.c_str(), kTitle, MB_ICONERROR);
         return false;
     }
     g.path = path;

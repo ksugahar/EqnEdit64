@@ -2,11 +2,11 @@
 
 ## 3.1.14
 
-- TeX that the editor does not write itself keeps its content when it is opened: `array` with its column letters, `alignat`, `smallmatrix`, `dcases`, `rcases`, `\binom`, `\choose`, `\atop`, `\over`, `\substack`, `\stackrel`, `\xrightarrow` and its relatives, `\pmod`, `\cfrac[l]`, `\operatorname*` and `\hspace`, `\kern`, `\mspace`. Row distances such as `\\[3pt]` are no longer read as text.
-- Opening a file with commands the editor cannot keep, such as `\boxed`, `\phantom` or `\label`, names them and says that saving removes them. Pasting names them in the status bar.
+- TeX that the editor does not write itself keeps its content when it is opened: `array` with its column letters, `alignat`, `smallmatrix`, `dcases`, `rcases`, `\binom`, `\choose`, `\atop`, `\over`, `\substack`, `\stackrel`, `\xrightarrow` and its relatives, `\pmod`, `\cfrac[l]` and `\hspace`, `\kern`, `\mspace`. Row distances such as `\\[3pt]` are no longer read as text.
+- Opening a file with commands the editor cannot keep, such as `\boxed`, `\phantom`, `\mathop` or `\label`, names them and says that saving removes them. Pasting names them in the status bar.
 - Pasting mathematics around an `equation` environment keeps all of it. Words around the environment are still left out.
 - Text that holds only a comment or a label no longer deletes the selection it is pasted over.
-- Saving never touches a neighbouring `.eq~` file, and an unfinished save in a folder that takes no second file puts the old contents back.
+- Saving never touches a neighbouring `.eq~` file, and an unfinished save in a folder that takes no second file puts the old contents back, or names the copy it kept. A hidden file stays hidden.
 - An equation nested beyond 200 levels is refused by every converter instead of losing its inner part, and thousands of `\sqrt` without braces no longer end the program.
 - Control characters in a paste are dropped; they made SVG and PowerPoint output invalid. A brace in a `%` comment no longer counts as unclosed.
 - Web edition: the TeX copy buttons say so when the browser gives no access to the clipboard.

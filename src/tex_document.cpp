@@ -2,7 +2,8 @@
 #include "tex_scan.h"
 
 #include <algorithm>
-#include <cctype>
+#include <cstdint>
+#include <cstring>
 
 namespace eqnedit {
 namespace {
@@ -56,28 +57,55 @@ size_t find_tex(const std::string& s, const std::string& token, size_t from = 0)
     return std::string::npos;
 }
 
-/* Words around an equation, as in a passage copied out of a paper: a
- * non-ASCII letter or three letters in a row that belong to no command. */
+/* Not isalpha(): in some locales that takes the bytes of an accented letter. */
+bool ascii_letter(char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+}
+
+/* The code point at `at` of UTF-8 text; `at` moves past it. */
+uint32_t read_utf8(const std::string& s, size_t& at) {
+    const unsigned char lead = static_cast<unsigned char>(s[at++]);
+    if (lead < 0x80) return lead;
+    uint32_t cp = lead >= 0xF0 ? lead & 0x07u : lead >= 0xE0 ? lead & 0x0Fu
+                                                             : lead & 0x1Fu;
+    while (at < s.size() && (static_cast<unsigned char>(s[at]) & 0xC0) == 0x80)
+        cp = (cp << 6) | (static_cast<unsigned char>(s[at++]) & 0x3Fu);
+    return cp;
+}
+
+/* Words around an equation, as in a passage copied out of a paper: a letter
+ * of running text, such as Japanese or an accented one, or three letters in
+ * a row that stand between spaces or punctuation.  Greek letters and signs
+ * are mathematics, and so are letters beside an operator. */
 bool has_prose(const std::string& s) {
-    int run = 0;
+    const auto separates = [&s](size_t at) {
+        return at >= s.size() || std::strchr(" \t\r\n.,;:!?()\"'\\%", s[at]);
+    };
     for (size_t i = 0; i < s.size();) {
         const unsigned char c = static_cast<unsigned char>(s[i]);
         if (c == '\\') {
             size_t end = i + 1;
-            while (end < s.size() && std::isalpha(static_cast<unsigned char>(s[end])))
+            while (end < s.size() && ascii_letter(s[end]))
                 ++end;
             const std::string name = s.substr(i, end - i);
             if ((name == "\\begin" || name == "\\end") && end < s.size() &&
                 s[end] == '{')
                 end = std::min(s.find('}', end), s.size());
             i = std::max(end, tex_next(s, i));
-            run = 0;
-            continue;
+        } else if (c >= 0x80) {
+            const uint32_t cp = read_utf8(s, i);
+            if ((cp >= 0xC0 && cp < 0x250 && cp != 0xD7 && cp != 0xF7) ||
+                (cp >= 0x3040 && cp < 0xFE00) || (cp >= 0xFF10 && cp < 0xFFE0) ||
+                (cp >= 0x20000 && cp < 0x40000))
+                return true;
+        } else if (ascii_letter(s[i])) {
+            const size_t first = i;
+            while (i < s.size() && ascii_letter(s[i])) ++i;
+            if (i - first >= 3 && (first == 0 || separates(first - 1)) && separates(i))
+                return true;
+        } else {
+            i = tex_next(s, i);
         }
-        if (c >= 0x80) return true;
-        run = std::isalpha(c) ? run + 1 : 0;
-        if (run == 3) return true;
-        i = tex_next(s, i);
     }
     return false;
 }
