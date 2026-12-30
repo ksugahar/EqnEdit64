@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Web edition: a comment with a single brace, as in `x % {`, no longer leaves the preview as TeX source.
+
 ## 3.1.14
 
 - TeX that the editor does not write itself keeps its content when it is opened: `array` with its column letters, `alignat`, `smallmatrix`, `dcases`, `rcases`, `\binom`, `\choose`, `\atop`, `\over`, `\substack`, `\stackrel`, `\xrightarrow` and its relatives, `\pmod`, `\cfrac[l]` and `\hspace`, `\kern`, `\mspace`. Row distances such as `\\[3pt]` are no longer read as text.

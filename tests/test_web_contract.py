@@ -139,7 +139,7 @@ def test_extended_math_alphabets_remain_in_decoration_palette() -> None:
         assert command in SOURCE
     assert 'function mathJaxTex(tex)' in SOURCE
     assert 'doc.convert(mathJaxTex(tex)' in SOURCE
-    assert '"\\\\[" + mathJaxTex(tex) + "\\\\]"' in SOURCE
+    assert '"\\\\[" + mathJaxTex(withoutComments(tex)) + "\\\\]"' in SOURCE
     assert '"\\\\displaystyle " + mathJaxTex(tex)' in SOURCE
 
 

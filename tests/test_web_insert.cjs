@@ -211,6 +211,13 @@ assert.equal(editor.braceProblem("\\begin{aligned} a &= b \\end{aligned}"), null
 assert.equal(editor.braceProblem("\\{ \\} \\{"), null);
 /* A brace in a comment is not a group; an escaped percent starts none. */
 assert.equal(editor.braceProblem("x % note {\n+y"), null);
+/* The preview gets no comment: MathJax's page search counts its braces. */
+for (const [source, shown] of [
+  ["x % {\n+y", "x +y"], ["x % }", "x "], ["a%b\r\nc", "ac"],
+  ["50\\% {x}", "50\\% {x}"], ["a\\\\% {\nb", "a\\\\ b"],
+  ["\\alpha% {\nb", "\\alpha b"], ["\\alpha b", "\\alpha b"],
+  ["\\{%\n\\}% x\n% y {\nz", "\\{ \\} z"], ["\\%% {", "\\% "],
+]) assert.equal(editor.withoutComments(source), shown, source);
 assert.equal(editor.braceProblem("x % } end"), null);
 assert.match(editor.braceProblem("50\\% {x"), /が 1 個/);
 assert.match(editor.braceProblem("% {\n{x"), /が 1 個/);

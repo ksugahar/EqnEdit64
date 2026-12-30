@@ -4157,6 +4157,18 @@
     return navigator.clipboard.writeText(text);
   }
 
+  /* TeX without its comments, each with its line ending.  The page search for
+   * \[ ... \] counts braces in comments too, and one there would leave the
+   * preview as raw source.  A command before a comment still ends there. */
+  function withoutComments(tex) {
+    return tex.replace(
+      /(\\(?:[A-Za-z]+|[^A-Za-z]))?%[^\r\n]*(?:\r\n|\r|\n|$)|\\[^A-Za-z]/g,
+      function (all, command) {
+        if (all.charAt(0) === "\\" && command === undefined) return all;
+        return command ? command + " " : "";
+      });
+  }
+
   /* An unclosed group is the beginner's most frequent mistake, and it is the
    * one MathJax handles worst for a learner: it refuses the whole expression,
    * so the preview is left holding raw TeX with no hint of what went wrong.
@@ -4401,7 +4413,7 @@
         return;
       }
       var box = el("div", "");
-      box.textContent = "\\[" + mathJaxTex(tex) + "\\]";
+      box.textContent = "\\[" + mathJaxTex(withoutComments(tex)) + "\\]";
       preview.appendChild(box);
       if (window.MathJax && typeof window.MathJax.typesetClear === "function") {
         window.MathJax.typesetClear([preview]);
@@ -4766,6 +4778,7 @@
       composeRowBreak: composeRowBreak,
       braceProblem: braceProblem,
       copyText: copyText,
+      withoutComments: withoutComments,
       prettyTex: prettyTex,
       nextHole: nextHole,
       mathJaxTex: mathJaxTex,
