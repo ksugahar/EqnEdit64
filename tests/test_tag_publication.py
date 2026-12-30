@@ -102,6 +102,17 @@ def test_workflow_preserves_tag_context_and_preapproval_audit():
     assert data["concurrency"] == {"group": "eqnedit64-release-${{ github.ref }}", "cancel-in-progress": "false"}
 
 
+# Compared as a whole: a check that is commented out, skipped or made
+# non-fatal still contains the words a search would look for.
+FINAL_PUBLICATION = r"""set -euo pipefail
+# The assets stayed editable while the packages were uploaded.
+python tools/verify_draft_assets.py --repo "$GITHUB_REPOSITORY" --tag "$EQNEDIT64_TAG" --source-sha "$EQNEDIT64_SHA" \
+  --artifact-dir standalone --output draft-recheck.txt
+grep -qx "release_id=$DRAFT_RELEASE_ID" draft-recheck.txt
+printf '%s' '{"draft":false,"prerelease":false,"make_latest":"true"}' |
+  gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$DRAFT_RELEASE_ID" --input - > /dev/null""".splitlines()
+
+
 def publication_sequence_contract(data):
     """Required approval boundary checks must execute unconditionally in order."""
     jobs = data["jobs"]
@@ -132,9 +143,7 @@ def publication_sequence_contract(data):
         positions.append(i)
     assert positions == sorted(positions), "Publication checks must precede upload in approval order"
     final = steps[positions[-1]]["run"]
-    assert -1 < final.find("verify_draft_assets.py") < final.find('grep -qx "release_id=$DRAFT_RELEASE_ID"') < final.find("gh api --method PATCH"), "Draft assets must be compared again right before publication"
-    assert final.startswith("set -euo pipefail"), "A failed comparison must stop the publication"
-    assert not re.search(r"(?m)^\s*(if|elif|else|for|while|until|case|function|exit|return|set \+)\b|\|\||&&|;|\(\)|&\s*$", final.split("\n", 1)[1]), "The last comparison must run unconditionally"
+    assert final.splitlines() == FINAL_PUBLICATION, "Draft assets must be compared again right before publication, unconditionally"
     context = steps[positions[1]]["with"]
     assert context["run-id"] == "${{ inputs.ci_run_id }}", "Recheck must download the qualified CI context"
     assert steps[positions[5]]["with"].get("skip-existing") == "false", "Existing releases must fail closed"
@@ -151,7 +160,7 @@ def test_publication_sequence_guards_cannot_be_removed_or_skipped():
     publication_sequence_contract(data)
 
 
-@pytest.mark.parametrize("mutation", ["tag-check", "context-check", "draft-skip", "skip-existing", "continue-error", "ignore-error", "always-job", "no-recheck", "skipped-recheck"])
+@pytest.mark.parametrize("mutation", ["tag-check", "context-check", "draft-skip", "skip-existing", "continue-error", "ignore-error", "always-job", "no-recheck", "skipped-recheck", "commented-recheck"])
 def test_required_publication_guard_mutations_fail(mutation):
     data = yaml.load((ROOT / ".github/workflows/release-eqnedit64-pypi.yml").read_text("utf-8"), Loader=yaml.BaseLoader)
     steps = data["jobs"]["publish"]["steps"]
@@ -171,6 +180,10 @@ def test_required_publication_guard_mutations_fail(mutation):
     elif mutation == "skipped-recheck":
         publish = next(s for s in steps if "gh api --method PATCH" in s.get("run", ""))
         publish["run"] = publish["run"].replace("python tools/verify", "if false; then\npython tools/verify").replace("printf '%s'", "fi\nprintf '%s'")
+    elif mutation == "commented-recheck":
+        publish = next(s for s in steps if "gh api --method PATCH" in s.get("run", ""))
+        head, tail = publish["run"].split("printf '%s'", 1)
+        publish["run"] = "set -euo pipefail\n" + "".join("# " + line + "\n" for line in head.splitlines()[1:]) + "printf '%s'" + tail
     elif mutation == "no-recheck":
         publish = next(s for s in steps if "gh api --method PATCH" in s.get("run", ""))
         publish["run"] = publish["run"].replace("verify_draft_assets.py", "true")

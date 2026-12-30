@@ -74,6 +74,17 @@ READ = (
     (r"a\\[3PT]b", ALIGNED % r"a\\b"),
     (r"a\\[1em plus 2pt minus 1fil]b", ALIGNED % r"a\\b"),
     (r"a\hspace{1em plus 2pt}b", r"a\hspace{1em}b"),
+    (r"a\hspace{1em plus 1 fil}b", r"a\hspace{1em}b"),
+    (r"a\hspace{1em plus - 2 fill minus 1pt}b", r"a\hspace{1em}b"),
+    (r"a\\[\topskip]b", ALIGNED % r"a\\b"),
+    (r"a\\[-2\medmuskip]b", ALIGNED % r"a\\b"),
+    ("\\cfrac[l% ]\n]{a}{b}", r"\frac{a}{b}"),
+    # The option and the columns may stand on lines of their own.
+    ("\\begin{array}\n[t]{cc}a&b\\end{array}", MATRIX % "a&b"),
+    ("\\begin{array}[ t ]% note\n{cc}a&b\\end{array}", MATRIX % "a&b"),
+    ("\\begin{alignedat}\n[t]{2}a&=b\\end{alignedat}", ALIGNED % "a&=b"),
+    (r"\begin{array}cab\end{array}", MATRIX % "ab"),
+    ("\\begin{aligned}\n[t]&=x\\end{aligned}", ALIGNED % "[t]&=x"),
     (r"a\hspace{1 true cm}b", r"a\hspace{1cm}b"),
     (r"\begin{rcases}a&b\end{rcases}",
      r"\left." + MATRIX % "a&b" + r"\right\}"),
@@ -98,6 +109,7 @@ LOST = (
     (r"\begin{array}{c}\hline a\end{array}", [r"\hline"]),
     (r"\hspace{\textwidth}x", [r"\hspace"]), (r"\eqref{eq:1}", [r"\eqref"]),
     (r"\begin{tikzpicture}x\end{tikzpicture}", [r"\begin{tikzpicture}"]),
+    (r"a\hspace{1em plus x}b", [r"\hspace"]),
     (r"\mathop{x}\limits_a", [r"\mathop"]), (r"\mathrel{x}", [r"\mathrel"]),
     (r"\operatorname*{argmax}_x f", [r"\operatorname*"]),
     ("".join("\\z" + chr(97 + i // 26) + chr(97 + i % 26) for i in range(99)),
@@ -113,6 +125,10 @@ PASTED = (
      "α+\\begin{equation}b\\end{equation}+c"),
     ("abc+\\begin{equation}b\\end{equation}",
      "abc+\\begin{equation}b\\end{equation}"),
+    ("x＝\\begin{equation}b\\end{equation}+c",
+     "x＝\\begin{equation}b\\end{equation}+c"),
+    ("２＋\\begin{equation}b\\end{equation}",
+     "２＋\\begin{equation}b\\end{equation}"),
     ("Voilà \\begin{equation}x\\end{equation}", "x"),
     ("次式\\begin{equation}x\\end{equation}", "x"),
     ("% \\begin{equation}old\\end{equation}\n\\begin{equation}x\\end{equation}",
@@ -179,7 +195,8 @@ def main() -> int:
     expect(compact(equation.latex()), "a+b+c", "equation inside a formula")
 
     # Nothing to insert leaves the selection alone.
-    for nothing in ("% note", r"\label{a}", "", " ", r"{\label{a}}", "{{}}"):
+    for nothing in ("% note", r"\label{a}", "", " ", r"{\label{a}}", "{{}}",
+                    r"\textcolor{red}{\label{a}}", r"\mathbf{\label{a}}"):
         equation = Equation()
         equation.load_latex("abc")
         equation.select_all()
@@ -219,6 +236,16 @@ def main() -> int:
         box = float(re.search(r'viewBox="0 0 ([0-9.]+)', tex_to_svg(source)).group(1))
         expect(round(abs(box - equation.metrics()[0]), 2), 0.0,
                f"SVG width of {source!r}")
+
+    # Infix commands in nested groups add up; side by side they do not.
+    for infix in (r"\over y", r"\choose y", r"\atop y"):
+        equation = Equation()
+        nested = "{" * 160 + "x" + (infix * 190 + "}") * 160
+        expect(equation.load_latex(nested), False, f"open nested {infix}")
+        expect(equation.last_error(), "maximum-nesting-depth", f"nested {infix}")
+    beside = Equation()
+    expect(beside.load_latex(("{x" + r"\over y" * 90 + "}") * 4), True,
+           "infix groups side by side")
 
     # Beyond the limit: refused by every entry, whatever nests, however deep.
     for opening, closing in ((r"\sqrt{", "}"), (r"\sqrt ", ""), (r"\hat ", ""),

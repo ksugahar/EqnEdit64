@@ -1755,12 +1755,19 @@ void Equation::insert_text_typeface(const std::string& utf8,
     }
 }
 
-/* False for nothing, and for groups that hold nothing. */
+/* False for nothing, and for groups, colours and styles around nothing. */
 static bool has_content(const NodeList& list) {
-    for (const auto& node : list)
-        if (node && (node->tag() != Node::kLine ||
-                     has_content(static_cast<const LineNode&>(*node).children)))
-            return true;
+    for (const auto& node : list) {
+        if (!node) continue;
+        const NodeList* inner = nullptr;
+        if (node->tag() == Node::kLine)
+            inner = &static_cast<const LineNode&>(*node).children;
+        else if (node->tag() == Node::kGroup)
+            inner = &static_cast<const GroupNode&>(*node).children;
+        else if (node->tag() == Node::kMathbf)
+            inner = &static_cast<const MathbfNode&>(*node).content;
+        if (!inner || has_content(*inner)) return true;
+    }
     return false;
 }
 

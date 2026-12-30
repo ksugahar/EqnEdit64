@@ -75,8 +75,9 @@ uint32_t read_utf8(const std::string& s, size_t& at) {
 
 /* Words around an equation, as in a passage copied out of a paper: a letter
  * of running text, such as Japanese or an accented one, or three letters in
- * a row that stand between spaces or punctuation.  Greek letters and signs
- * are mathematics, and so are letters beside an operator. */
+ * a row that stand between spaces or punctuation.  Greek letters, signs and
+ * full-width letters and digits are mathematics, and so are letters beside an
+ * operator. */
 bool has_prose(const std::string& s) {
     const auto separates = [&s](size_t at) {
         return at >= s.size() || std::strchr(" \t\r\n.,;:!?()\"'\\%", s[at]);
@@ -95,7 +96,7 @@ bool has_prose(const std::string& s) {
         } else if (c >= 0x80) {
             const uint32_t cp = read_utf8(s, i);
             if ((cp >= 0xC0 && cp < 0x250 && cp != 0xD7 && cp != 0xF7) ||
-                (cp >= 0x3040 && cp < 0xFE00) || (cp >= 0xFF10 && cp < 0xFFE0) ||
+                (cp >= 0x3040 && cp < 0xFE00) || (cp >= 0xFF66 && cp < 0xFFE0) ||
                 (cp >= 0x20000 && cp < 0x40000))
                 return true;
         } else if (ascii_letter(s[i])) {

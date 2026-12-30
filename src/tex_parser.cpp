@@ -119,6 +119,7 @@ private:
     int literalSpaceDepth_ = 0; /* inside text-like braced arguments */
 
     int argumentDepth_ = 0;  /* unbraced arguments inside each other */
+    int infixDepth_ = 0;     /* levels infix commands built in this sequence */
     std::vector<std::string> ignored_;
 
     /* Parse, layout, and emit are all recursive over the tree, so a deeply
@@ -278,17 +279,20 @@ private:
     /* ---- sequences ------------------------------------------------------ */
 
     NodeList parse_seq(Ctx ctx) {
+        /* An infix command puts all before it one level down without any
+         * recursion here, so the levels it builds are counted: those inside
+         * the parts, then one for each command. */
+        const int outside = infixDepth_;
+        infixDepth_ = 0;
         NodeList out = parse_run(ctx);
-        int levels = 0;
         for (std::string cmd = peek_command(); is_infix(cmd);
              cmd = peek_command()) {
-            /* Each command puts all before it one level down. */
-            if (++levels > kMaxNestingDepth) {
+            eat_command(cmd.c_str());
+            NodeList below = parse_run(ctx);
+            if (++infixDepth_ > kMaxNestingDepth) {
                 refuse_depth();
                 return {};
             }
-            eat_command(cmd.c_str());
-            NodeList below = parse_run(ctx);
             NodePtr whole;
             if (cmd == "\\over") {
                 auto f = std::make_unique<FracNode>();
@@ -303,6 +307,7 @@ private:
             out.clear();
             out.push_back(std::move(whole));
         }
+        infixDepth_ = std::max(infixDepth_, outside);
         return out;
     }
 
@@ -1173,15 +1178,27 @@ private:
         if (peek() == '*') ++p_;
     }
 
-    /* A one-letter position option such as [t], on the line of its command.
-     * On the next line it is content: that is how the editor saves a cell
-     * that starts with a bracket. */
-    void skip_position_option(const char* letters) {
-        size_t at = p_;
-        while (at < s_.size() && (s_[at] == ' ' || s_[at] == '\t')) ++at;
-        if (at + 2 < s_.size() && s_[at] == '[' && s_[at + 1] &&
-            std::strchr(letters, s_[at + 1]) && s_[at + 2] == ']')
-            p_ = at + 3;
+    /* A one-letter position option such as [t].  Where the environment has a
+     * column setting after it, that setting tells it from content.  Elsewhere
+     * only the line of the command counts: on the next line the editor saves
+     * a cell that starts with a bracket. */
+    void skip_position_option(const char* letters, bool settingFollows = false) {
+        const size_t save = p_;
+        const auto blank = [this, settingFollows] {
+            if (settingFollows) skip_space();
+            else while (peek() == ' ' || peek() == '\t') ++p_;
+        };
+        blank();
+        if (peek() == '[') {
+            ++p_;
+            blank();
+            if (!eof() && std::strchr(letters, peek())) {
+                ++p_;
+                blank();
+                if (peek() == ']') { ++p_; return; }
+            }
+        }
+        p_ = save;
     }
 
     /* \cfrac[l]: in TeX a bracket here is always the option. */
@@ -1189,10 +1206,18 @@ private:
         const size_t save = p_;
         skip_space();
         if (peek() == '[') {
-            const size_t close = s_.find(']', p_);
-            if (close != std::string::npos) { p_ = close + 1; return; }
+            for (size_t at = p_; at < s_.size(); at = tex_next(s_, at))
+                if (s_[at] == ']') { p_ = at + 1; return; }
         }
         p_ = save;
+    }
+
+    /* The setting of an environment: {cc}, or one of `bare` without braces,
+     * as in \begin{array}c. */
+    void skip_environment_setting(const char* bare) {
+        skip_space();
+        if (!eof() && std::strchr(bare, peek())) ++p_;
+        else skip_braced_setting();
     }
 
     /* A braced argument that is a setting, e.g. the columns of an array. */
@@ -1208,18 +1233,20 @@ private:
         }
     }
 
-    /* The registers TeX keeps lengths in.  Any other command, as in
+    /* A register that holds a length, \jot or \topskip.  TeX and its packages
+     * have many, and their names end alike.  Any other command, as in
      * \\[\alpha], is part of the equation. */
     static bool is_length_register(const std::string& cmd) {
-        static const char* kNames[] = {
-            "\\jot", "\\baselineskip", "\\normalbaselineskip", "\\lineskip",
-            "\\smallskipamount", "\\medskipamount", "\\bigskipamount",
-            "\\parskip", "\\parindent", "\\textwidth", "\\linewidth",
-            "\\columnwidth", "\\hsize", "\\textheight", "\\arraycolsep",
-            "\\tabcolsep", "\\abovedisplayskip", "\\belowdisplayskip",
-            "\\fboxsep", "\\unitlength", "\\arrayrulewidth"};
+        static const char* kNames[] = {"\\jot", "\\hsize", "\\vsize",
+                                       "\\unitlength", "\\mathsurround"};
         for (const char* name : kNames)
             if (cmd == name) return true;
+        static const char* kEndings[] = {"skip", "sep", "width", "height",
+                                         "depth", "amount", "indent", "margin"};
+        for (const std::string ending : kEndings)
+            if (cmd.size() > ending.size() + 1 &&
+                cmd.compare(cmd.size() - ending.size(), ending.size(),
+                            ending) == 0) return true;
         return false;
     }
 
@@ -1270,7 +1297,8 @@ private:
             if (!eat_word("plus") && !eat_word("minus")) { p_ = end; break; }
             if (!read_length(false).empty()) continue;
             skip_space();
-            while (is_digit(peek()) || peek() == '.' || peek() == '-') ++p_;
+            while (is_digit(peek()) || peek() == '.' || peek() == ',' ||
+                   peek() == '-' || peek() == '+' || peek() == ' ') ++p_;
             if (!eat_word("fil")) { p_ = end; break; }
             while (eat_word("l")) {}
         }
@@ -1281,16 +1309,15 @@ private:
     NodePtr parse_space(const std::string& cmd) {
         const bool braced = cmd == "\\hspace" || cmd == "\\mspace";
         if (cmd == "\\hspace") skip_star();
+        if (braced) skip_space();
         const size_t start = p_;
-        if (braced) {
-            skip_space();
-            if (peek() == '{') ++p_;
-        }
-        const std::string length =
-            read_length(cmd != "\\kern" && cmd != "\\mkern");
-        if (braced && !length.empty()) {
+        if (braced && peek() == '{') ++p_;
+        std::string length = read_length(cmd != "\\kern" && cmd != "\\mkern");
+        if (braced && !length.empty() && s_[start] == '{') {
+            /* What is left inside the braces is setting too, never content. */
             skip_space();
             if (peek() == '}') ++p_;
+            else length.clear();
         }
         if (length.empty() || length.find('\\') != std::string::npos) {
             /* A width that depends on the page has no meaning here. */
@@ -1621,13 +1648,13 @@ private:
         if (env == "array" || env == "subarray") {
             if (rejectUnsupported_)
                 error_ = "Unsupported TeX environment: " + written;
-            skip_position_option("tcb");
-            skip_braced_setting();
+            skip_position_option("tcb", true);
+            skip_environment_setting("lcr");
             env = "matrix";
         } else if (env == "alignat" || env == "alignedat" ||
                    env == "xalignat") {
-            skip_position_option("tcb");
-            skip_braced_setting();
+            skip_position_option("tcb", true);
+            skip_environment_setting("123456789");
             env = "aligned";
         } else if (env == "aligned" || env == "gathered") {
             skip_position_option("tcb");

@@ -255,7 +255,8 @@ bool write_all(HANDLE f, const std::string& data) {
            !cut && SetEndOfFile(f) && FlushFileBuffers(f);
 }
 
-/* The copy of the old contents after a save that could not be undone. */
+/* The copy of the old contents after the last save, when that could not be
+ * undone.  Each save starts by clearing it, so it never names another file. */
 std::wstring g_rescuedCopy;
 
 /* A copy in the temporary folder, or an empty path. */
@@ -315,6 +316,7 @@ bool write_in_place(const std::wstring& path, const std::string& data) {
  * working save into a refusal, and a bare "~" would have overwritten the
  * editor backup files that some tools keep beside the document. */
 bool write_file(const std::wstring& path, const std::string& data) {
+    g_rescuedCopy.clear();
     std::wstring temp;
     HANDLE f = INVALID_HANDLE_VALUE;
     /* CREATE_NEW: a file of that name that is already there is not ours, so
@@ -340,6 +342,14 @@ bool write_file(const std::wstring& path, const std::string& data) {
         return true;
     DeleteFileW(temp.c_str());
     return false;
+}
+
+/* What the user reads after write_file() has failed. */
+std::wstring write_failure_text(const wchar_t* what) {
+    std::wstring text = what;
+    if (!g_rescuedCopy.empty())
+        text += L"\n\n保存前の内容は、次のファイルに残してあります。\n" + g_rescuedCopy;
+    return text;
 }
 
 /* What the user reads about a refused equation. */
@@ -391,11 +401,13 @@ int file_safety_self_test() {
         g_failingWrites = 2;            /* not even that: the copy remains */
         if (write_in_place(path, "too long for the disk") ||
             g_rescuedCopy.empty() || !holds(g_rescuedCopy, "saved")) return 9;
+        DeleteFileW(g_rescuedCopy.c_str());
         g_failingWrites = 1;            /* the usual route keeps the target */
         std::string before, after;
         read_file(path, before);
         if (write_file(path, "a new text") || !read_file(path, after) ||
             before != after) return 10;
+        if (!g_rescuedCopy.empty()) return 11;  /* that was another save */
         return 0;
     };
     const int result = check();
@@ -1254,11 +1266,9 @@ bool save_document(bool saveAs) {
     }
     if (!write_file(path, tex_document())) {
         debug_event("file.save.failed", utf8_wide(path));
-        std::wstring text = L"TeXファイルを保存できませんでした。";
-        if (!g_rescuedCopy.empty())
-            text += L"\n\n保存前の内容は、次のファイルに残してあります。\n" + g_rescuedCopy;
-        g_rescuedCopy.clear();
-        MessageBoxW(g.main, text.c_str(), kTitle, MB_ICONERROR);
+        MessageBoxW(g.main,
+            write_failure_text(L"TeXファイルを保存できませんでした。").c_str(),
+            kTitle, MB_ICONERROR);
         return false;
     }
     g.path = path;
@@ -2261,7 +2271,8 @@ void export_text(const wchar_t* ext, const wchar_t* filter,
     }
     if (!write_file(path, data)) {
         debug_event("export.failed", utf8_wide(path));
-        MessageBoxW(g.main, L"書き出しに失敗しました。", kTitle, MB_ICONERROR);
+        MessageBoxW(g.main, write_failure_text(L"書き出しに失敗しました。").c_str(),
+                    kTitle, MB_ICONERROR);
     } else {
         debug_event("export.success", utf8_wide(path));
     }
