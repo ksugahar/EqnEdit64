@@ -1,6 +1,6 @@
 # EqnEdit64 Python package
 
-Source version: **3.1.13**. Windows wheels contain the native extension,
+Source version: **3.1.14**. Windows wheels contain the native extension,
 the verified signed standalone executable and canonical Web files.
 
 ```python
