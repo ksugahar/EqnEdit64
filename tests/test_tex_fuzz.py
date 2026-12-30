@@ -182,19 +182,22 @@ def main() -> int:
     # Pathologically deep nesting must not take the process down.  Parse,
     # layout, and emit are all recursive over the tree, so a deep enough paste
     # overflowed the stack -- measured fine to ~1200 levels of \sqrt and dead
-    # by ~1400.  The parser now caps nesting, so every depth here must
-    # return rather than terminate the process.
+    # by ~1400.  The parser now caps nesting, so every depth here must be
+    # refused with the reason rather than terminate the process.
     # A crash shows up as this test's process dying, not as an assertion.
     for depth in (500, 2000, 20000):
         deep = "x"
         for _ in range(depth):
             deep = r"\sqrt{" + deep + "}"
-        try:
-            check(deep, 0, 0, "deep-nest")
-        except Exception as exc:
-            print(f"FAIL deep nesting {depth}: {exc}")
+        for call in (tex_normalize, tex_to_svg, tex_to_mathml):
+            try:
+                call(deep)
+            except RuntimeError as exc:
+                if "maximum-nesting-depth" in str(exc):
+                    checks += 1
+                    continue
+            print(f"FAIL deep nesting {depth}: {call.__name__} did not refuse")
             return 1
-        checks += 1
 
     print(
         f"ok    {checks} raw TeX parse/normalize/metrics/SVG/MathML fuzz checks"

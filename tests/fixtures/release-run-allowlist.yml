@@ -377,8 +377,16 @@ release_jobs:
       env:
         GH_TOKEN: ${{ github.token }}
         DRAFT_RELEASE_ID: ${{ steps.draft.outputs.release_id }}
-      run: "set -euo pipefail\nprintf '%s' '{\"draft\":false,\"prerelease\":false,\"make_latest\":\"true\"}' |\n  gh api --method\
-        \ PATCH \"repos/$GITHUB_REPOSITORY/releases/$DRAFT_RELEASE_ID\" --input - > /dev/null\n"
+        EQNEDIT64_TAG: ${{ needs.qualify.outputs.tag }}
+        EQNEDIT64_SHA: ${{ needs.qualify.outputs.sha }}
+      run: |
+        set -euo pipefail
+        # The assets stayed editable while the packages were uploaded.
+        python tools/verify_draft_assets.py --repo "$GITHUB_REPOSITORY" --tag "$EQNEDIT64_TAG" --source-sha "$EQNEDIT64_SHA" \
+          --artifact-dir standalone --output draft-recheck.txt
+        grep -qx "release_id=$DRAFT_RELEASE_ID" draft-recheck.txt
+        printf '%s' '{"draft":false,"prerelease":false,"make_latest":"true"}' |
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$DRAFT_RELEASE_ID" --input - > /dev/null
 preflight_job_context:
   runs-on: windows-2022
   env:

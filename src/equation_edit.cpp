@@ -10,6 +10,7 @@
 #include "tex_parser.h"
 #include "latex_emitter.h"
 #include "math_symbols.h"
+#include "tex_scan.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -131,21 +132,6 @@ int node_nesting(Node& node) {
     for (NodeList* slot : slots)
         if (slot) deepest = std::max(deepest, list_nesting(*slot));
     return (node.tag() == Node::kLine) ? deepest : 1 + deepest;
-}
-
-void limit_nesting(NodeList& list, int levels) {
-    for (size_t i = 0; i < list.size();) {
-        if (!list[i]) { ++i; continue; }
-        const std::vector<NodeList*> slots = node_slots(*list[i]);
-        const int below = levels - (list[i]->tag() == Node::kLine ? 0 : 1);
-        if (!slots.empty() && below < 0) {
-            list.erase(list.begin() + i);
-            continue;
-        }
-        for (NodeList* slot : slots)
-            if (slot) limit_nesting(*slot, below);
-        ++i;
-    }
 }
 
 namespace {
@@ -513,13 +499,9 @@ Equation::Equation() : root_(std::make_unique<LineNode>()) {}
 
 bool Equation::load_latex(const std::string& latex) {
     lastError_.clear();
-    bool depthExceeded = false;
-    std::unique_ptr<LineNode> parsed = parse_latex(latex, &depthExceeded, &lastError_);
+    std::unique_ptr<LineNode> parsed =
+        parse_latex(latex, nullptr, &lastError_, false, &ignored_);
     if (!lastError_.empty()) return false;
-    if (depthExceeded) {
-        lastError_ = kDepthError;
-        return false;
-    }
     root_ = std::move(parsed);
     if (!root_) root_ = std::make_unique<LineNode>();
     path_.clear();
@@ -535,13 +517,9 @@ bool Equation::load_latex(const std::string& latex) {
 
 bool Equation::replace_latex(const std::string& latex, bool checkpointFirst) {
     lastError_.clear();
-    bool depthExceeded = false;
-    std::unique_ptr<LineNode> parsed = parse_latex(latex, &depthExceeded, &lastError_);
+    std::unique_ptr<LineNode> parsed =
+        parse_latex(latex, nullptr, &lastError_, false, &ignored_);
     if (!lastError_.empty()) return false;
-    if (depthExceeded) {
-        lastError_ = kDepthError;
-        return false;
-    }
     if (checkpointFirst) checkpoint("TeX Edit");
     root_ = std::move(parsed);
     if (!root_) root_ = std::make_unique<LineNode>();
@@ -1743,6 +1721,7 @@ void Equation::insert_text_typeface(const std::string& utf8,
     NodeList& l = here();
     clamp();
     for (uint32_t cp : utf8_codes(utf8)) {
+        if (is_forbidden_control(cp)) continue;
         if (forcedTypeface < 0 && cp == '\'' && attach_typed_prime(l)) {
             functionPrefixEnd = -1;
             continue;
@@ -1778,12 +1757,17 @@ void Equation::insert_text_typeface(const std::string& utf8,
 
 bool Equation::insert_latex(const std::string& latex) {
     lastError_.clear();
-    bool depthExceeded = false;
-    std::unique_ptr<LineNode> parsed = parse_latex(latex, &depthExceeded, &lastError_);
+    std::unique_ptr<LineNode> parsed =
+        parse_latex(latex, nullptr, &lastError_, false, &ignored_);
     if (!lastError_.empty()) return false;
     if (!parsed) return false;
-    if (depthExceeded ||
-        int(path_.size()) + list_nesting(parsed->children) > kMaxNestingDepth) {
+    if (parsed->children.empty()) {
+        /* Only a comment, a label or nothing: there is nothing to put in the
+         * place of a selection, so the selection stays. */
+        lastError_ = "no-equation-content";
+        return false;
+    }
+    if (int(path_.size()) + list_nesting(parsed->children) > kMaxNestingDepth) {
         lastError_ = kDepthError;
         return false;
     }

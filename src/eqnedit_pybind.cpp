@@ -19,16 +19,35 @@ namespace py = pybind11;
 
 namespace {
 
+/* The converters return an empty text when an equation is refused.  Name the
+ * reason instead: a caller must not take part of an equation for all of it. */
+void require_readable(const std::string& tex) {
+    std::string error;
+    if (!eqnedit::parse_latex(tex, nullptr, &error))
+        throw std::runtime_error("TeX parsing failed: " + error);
+}
+
+std::string tex_to_mathml_checked(const std::string& tex, double pointSize) {
+    require_readable(tex);
+    return eqnedit::latex_to_mathml(tex, pointSize);
+}
+
+std::string tex_to_office_checked(const std::string& tex, double pointSize) {
+    require_readable(tex);
+    return eqnedit::latex_to_office_mathml_fragment(tex, pointSize);
+}
+
 std::string tex_to_svg_checked(const std::string& tex,
                                const eqnedit::SvgStyle& style) {
+    require_readable(tex);
     std::string svg = eqnedit::tex_to_svg(tex, style);
     if (svg.empty()) throw std::runtime_error("TeX rendering failed");
     return svg;
 }
 
 std::string normalize_tree(const std::string& tex) {
+    require_readable(tex);
     std::unique_ptr<eqnedit::LineNode> root = eqnedit::parse_latex(tex);
-    if (!root) throw std::runtime_error("TeX parsing failed");
     return eqnedit::tree_to_latex(*root);
 }
 
@@ -53,10 +72,10 @@ PYBIND11_MODULE(eqnedit_core, module) {
     module.def("tex_to_svg", &tex_to_svg_checked, py::arg("tex"),
                py::arg("style") = eqnedit::SvgStyle());
     module.def("tex_normalize", &normalize_tree, py::arg("tex"));
-    module.def("tex_to_mathml", &eqnedit::latex_to_mathml, py::arg("tex"),
+    module.def("tex_to_mathml", &tex_to_mathml_checked, py::arg("tex"),
                py::arg("point_size") = 24.0);
     module.def("tex_to_office_mathml_fragment",
-               &eqnedit::latex_to_office_mathml_fragment, py::arg("tex"),
+               &tex_to_office_checked, py::arg("tex"),
                py::arg("point_size") = 18.0);
     module.def("normalize_paste", &eqnedit::normalize_tex_paste, py::arg("text"));
     /* The whole symbol table, so a test can sweep every command instead of
@@ -96,6 +115,7 @@ PYBIND11_MODULE(eqnedit_core, module) {
         .def("load_latex", &eqnedit::Equation::load_latex, py::arg("tex"))
         .def("replace_latex", &eqnedit::Equation::replace_latex,
              py::arg("tex"), py::arg("checkpoint_first") = true)
+        .def("ignored_commands", &eqnedit::Equation::ignored_commands)
         .def("last_error", &eqnedit::Equation::last_error,
              py::return_value_policy::reference_internal)
         .def("latex", &eqnedit::Equation::latex)

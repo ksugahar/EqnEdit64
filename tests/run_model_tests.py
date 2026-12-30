@@ -17,6 +17,7 @@ TESTS = (
     "test_font_safety.py",
     "test_edit.py",
     "test_ordinary_tex.py",
+    "test_tex_import.py",
     "test_symbols.py",
     "test_operations_fuzz.py",
     "test_deletion_properties.py",

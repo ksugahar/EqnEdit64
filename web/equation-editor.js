@@ -4148,6 +4148,15 @@
     input.setSelectionRange(edit.caret, edit.caret);
   }
 
+  /* Copy plain text.  Without the clipboard API (an http page, an old
+   * browser) the caller must be told, not left with an exception. */
+  function copyText(text) {
+    if (!navigator.clipboard || !navigator.clipboard.writeText) {
+      return Promise.reject(new Error("clipboard API missing"));
+    }
+    return navigator.clipboard.writeText(text);
+  }
+
   /* An unclosed group is the beginner's most frequent mistake, and it is the
    * one MathJax handles worst for a learner: it refuses the whole expression,
    * so the preview is left holding raw TeX with no hint of what went wrong.
@@ -4159,6 +4168,10 @@
     for (var i = 0; i < tex.length; i++) {
       var c = tex.charAt(i);
       if (c === "\\") { i += 1; continue; }   /* \{ and \} are symbols */
+      if (c === "%") {                        /* a comment holds no groups */
+        while (i + 1 < tex.length && !/[\r\n]/.test(tex.charAt(i + 1))) i += 1;
+        continue;
+      }
       if (c === "{") depth += 1;
       else if (c === "}") {
         depth -= 1;
@@ -4658,7 +4671,7 @@
       );
     });
     root.querySelector(".eqed-copy-display").addEventListener("click", function () {
-      navigator.clipboard.writeText("$$\n" + input.value.trim() + "\n$$").then(
+      copyText("$$\n" + input.value.trim() + "\n$$").then(
         function () { say("$$付きでコピーしました"); },
         function () { say("コピーできませんでした（手動で選択してください）"); }
       );
@@ -4666,7 +4679,7 @@
     root.querySelector(".eqed-copy-equation").addEventListener("click", function () {
       var tex = input.value.trim();
       if (!tex) { say("数式が空です"); return; }
-      navigator.clipboard.writeText(
+      copyText(
         "\\begin{equation}\n" + tex + "\n\\end{equation}"
       ).then(
         function () { say("equation環境付きでコピーしました"); },
@@ -4752,6 +4765,7 @@
       paletteTabs: PALETTE_TABS,
       composeRowBreak: composeRowBreak,
       braceProblem: braceProblem,
+      copyText: copyText,
       prettyTex: prettyTex,
       nextHole: nextHole,
       mathJaxTex: mathJaxTex,

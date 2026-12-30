@@ -241,15 +241,33 @@ bool read_file(const std::wstring& path, std::string& out) {
     return true;
 }
 
-bool write_stream(const std::wstring& path, const std::string& data) {
-    HANDLE f = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr,
-                           CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (f == INVALID_HANDLE_VALUE) return false;
+bool write_all(HANDLE f, const std::string& data) {
+    LARGE_INTEGER start{};
     DWORD wrote = 0;
-    bool ok = data.empty() ||
-              (WriteFile(f, data.data(), DWORD(data.size()), &wrote, nullptr) &&
-               size_t(wrote) == data.size());
-    if (ok) ok = FlushFileBuffers(f) != FALSE;
+    return SetFilePointerEx(f, start, nullptr, FILE_BEGIN) &&
+           (data.empty() ||
+            (WriteFile(f, data.data(), DWORD(data.size()), &wrote, nullptr) &&
+             size_t(wrote) == data.size())) &&
+           SetEndOfFile(f) && FlushFileBuffers(f);
+}
+
+/* Write over the file itself, for a folder that takes no second file.  The
+ * old bytes stay in memory and go back when the new ones do not fit. */
+bool write_in_place(const std::wstring& path, const std::string& data) {
+    HANDLE f = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, 0,
+                           nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return false;
+    LARGE_INTEGER size{};
+    bool ok = GetFileSizeEx(f, &size) && size.QuadPart <= 64 * 1024 * 1024;
+    std::string before(ok ? size_t(size.QuadPart) : 0, '\0');
+    DWORD got = 0;
+    ok = ok && (before.empty() ||
+                (ReadFile(f, before.data(), DWORD(before.size()), &got, nullptr) &&
+                 size_t(got) == before.size()));
+    if (ok && !write_all(f, data)) {
+        ok = false;
+        write_all(f, before);
+    }
     CloseHandle(f);
     return ok;
 }
@@ -266,22 +284,78 @@ bool write_stream(const std::wstring& path, const std::string& data) {
  * working save into a refusal, and a bare "~" would have overwritten the
  * editor backup files that some tools keep beside the document. */
 bool write_file(const std::wstring& path, const std::string& data) {
-    const std::wstring temp = path + L".eq~";
-    HANDLE probe = CreateFileW(temp.c_str(), GENERIC_WRITE, 0, nullptr,
-                               CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (probe == INVALID_HANDLE_VALUE) {
-        /* No sibling temporary is possible here.  Refusing to save at all
-         * would be a worse outcome than the truncation risk, so write in
-         * place, exactly as this function used to. */
-        return write_stream(path, data);
+    std::wstring temp;
+    HANDLE f = INVALID_HANDLE_VALUE;
+    /* CREATE_NEW: a file of that name that is already there is not ours, so
+     * it is neither overwritten nor deleted; the next name is tried. */
+    for (int i = 0; i < 100 && f == INVALID_HANDLE_VALUE; ++i) {
+        temp = path + L".eq" + (i ? std::to_wstring(i) : std::wstring()) + L"~";
+        f = CreateFileW(temp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+                        FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (f == INVALID_HANDLE_VALUE && GetLastError() != ERROR_FILE_EXISTS)
+            break;
     }
-    CloseHandle(probe);
-    if (write_stream(temp, data) &&
-        MoveFileExW(temp.c_str(), path.c_str(),
+    if (f == INVALID_HANDLE_VALUE) return write_in_place(path, data);
+    const bool written = write_all(f, data);
+    CloseHandle(f);
+    if (written && MoveFileExW(temp.c_str(), path.c_str(),
                     MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
         return true;
     DeleteFileW(temp.c_str());
     return false;
+}
+
+/* What the user reads about a refused equation. */
+std::wstring refusal_text(const std::string& error) {
+    if (error == "maximum-nesting-depth")
+        return L"数式の入れ子が深すぎます（上限 200）";
+    if (error == "no-equation-content")
+        return L"貼り付ける数式がありません（コメントやラベルだけです）";
+    return wide_utf8(error);
+}
+
+/* The commands a file or a paste contained that the editor cannot keep. */
+std::wstring ignored_text(const std::vector<std::string>& commands) {
+    std::string names;
+    for (const auto& name : commands) names += (names.empty() ? "" : "  ") + name;
+    return wide_utf8(names);
+}
+
+/* A hidden file check: neither route may touch another file or lose the old
+ * contents when the new ones cannot be written. */
+int file_safety_self_test() {
+    wchar_t folder[MAX_PATH] = {}, name[MAX_PATH] = {};
+    if (!GetTempPathW(MAX_PATH, folder) ||
+        !GetTempFileNameW(folder, L"eqs", 0, name)) return 1;
+    const std::wstring path = name, neighbour = path + L".eq~";
+    const auto holds = [](const std::wstring& file, const char* wanted) {
+        std::string actual;
+        return read_file(file, actual) && actual == wanted;
+    };
+    int result = 0;
+    if (!write_in_place(path, "a long first text") ||
+        !holds(path, "a long first text")) result = 2;
+    else if (!write_in_place(path, "short") || !holds(path, "short")) result = 3;
+    else if (!write_in_place(neighbour, "mine")) result = 4;
+    else if (!write_file(path, "saved") || !holds(path, "saved") ||
+             !holds(neighbour, "mine")) result = 5;
+    else if (GetFileAttributesW((path + L".eq1~").c_str()) !=
+             INVALID_FILE_ATTRIBUTES) result = 6;
+    else {
+        /* Another program has the file open: the save is refused and the old
+         * text stays. */
+        HANDLE other = CreateFileW(path.c_str(), GENERIC_READ,
+            FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+        if (other == INVALID_HANDLE_VALUE) result = 7;
+        else {
+            if (write_in_place(path, "refused while open")) result = 8;
+            CloseHandle(other);
+            if (!result && !holds(path, "saved")) result = 9;
+        }
+    }
+    DeleteFileW(path.c_str());
+    DeleteFileW(neighbour.c_str());
+    return result;
 }
 
 std::string debug_escape(const std::string& text) {
@@ -1175,10 +1249,7 @@ bool open_document(const std::wstring& path) {
     eqnedit::TexDocument doc = eqnedit::parse_tex_document(file);
     if (!g.equation.load_latex(doc.body)) {
         debug_event("file.open.rejected", "reason=" + g.equation.last_error());
-        MessageBoxW(g.main,
-                    g.equation.last_error() == "maximum-nesting-depth" ?
-                        L"数式の入れ子が深すぎます（上限 200）。" :
-                        wide_utf8(g.equation.last_error()).c_str(),
+        MessageBoxW(g.main, refusal_text(g.equation.last_error()).c_str(),
                     kTitle, MB_ICONERROR);
         return false;
     }
@@ -1190,6 +1261,16 @@ bool open_document(const std::wstring& path) {
     update_title(); update_status();
     InvalidateRect(g.canvas, nullptr, FALSE);
     debug_event("file.open", utf8_wide(path));
+    if (const std::wstring lost = ignored_text(g.equation.ignored_commands());
+        !lost.empty()) {
+        debug_event("file.open.ignored", utf8_wide(lost));
+        const std::wstring text =
+            L"このファイルには、数式エディタで扱えない命令があります。\n\n" + lost +
+            L"\n\n上書き保存すると、これらの命令はファイルから消えます。"
+            L"残したいときは、別の名前で保存してください。";
+        if (g.backgroundUiTest) update_status(text.c_str());
+        else MessageBoxW(g.main, text.c_str(), kTitle, MB_ICONWARNING);
+    }
     return true;
 }
 
@@ -1850,11 +1931,12 @@ TwoArgumentAction classify_two_arguments(const std::wstring& input,
 int report_cli_error(const std::wstring& message, int exitCode);
 
 int copy_tex_cli(const std::string& input, ClipboardCliTarget target) {
-    const std::string latex = eqnedit::normalize_tex_paste(input);
+    /* A file, not a paste: its first equation, whatever stands around it. */
+    const std::string latex = eqnedit::parse_tex_document(input).body;
     if (latex.empty()) return 83;
     std::string error;
     if (!eqnedit::parse_latex(latex, nullptr, &error))
-        return report_cli_error(wide_utf8(error), 97);
+        return report_cli_error(refusal_text(error), 97);
     bool copied = false;
     if (target == ClipboardCliTarget::Office)
         copied = clipboard_set(latex);
@@ -1978,10 +2060,13 @@ void edit_paste() {
     if (!latex.empty()) {
         if (g.equation.insert_latex(latex)) {
             model_changed("edit.paste", latex);
+            if (const std::wstring lost = ignored_text(g.equation.ignored_commands());
+                !lost.empty())
+                update_status((L"扱えない命令を読み飛ばしました: " + lost).c_str());
             return;
         }
         if (!g.equation.last_error().empty()) {
-            update_status(wide_utf8(g.equation.last_error()).c_str());
+            update_status(refusal_text(g.equation.last_error()).c_str());
             MessageBeep(MB_ICONWARNING);
         }
     }
@@ -4470,6 +4555,7 @@ int self_test() {
     if (versionedTitle.find(std::wstring(kTitle) + L" " + kProductVersion +
                             L"  [" + kBuildTag + L"]") == std::wstring::npos)
         return 158;
+    if (const int unsafe = file_safety_self_test()) return 170 + unsafe;
     eqnedit::Equation e;
     eqnedit::Equation colored;
     if (!colored.load_latex("\\color{red}{\\frac{x}{y}}")) return 159;
@@ -4730,11 +4816,11 @@ int operation_log_test(const std::wstring& output) {
  * in another process -- one that cannot see our privately loaded font -- can
  * play it back and check that it still draws TeX's shapes. */
 int render_emf(const std::wstring& tex, const std::wstring& path) {
-    const std::string latex = eqnedit::normalize_tex_paste(utf8_wide(tex));
+    const std::string latex = eqnedit::parse_tex_document(utf8_wide(tex)).body;
     if (latex.empty()) return 83;
     std::string error;
     if (!eqnedit::parse_latex(latex, nullptr, &error))
-        return report_cli_error(wide_utf8(error), 97);
+        return report_cli_error(refusal_text(error), 97);
     HENHMETAFILE emf = equation_emf(latex, g.style);
     if (!emf) return 95;
     HENHMETAFILE copy = CopyEnhMetaFileW(emf, path.c_str());
@@ -4745,11 +4831,11 @@ int render_emf(const std::wstring& tex, const std::wstring& path) {
 }
 
 int render_png(const std::wstring& tex, const std::wstring& path) {
-    const std::string latex = eqnedit::normalize_tex_paste(utf8_wide(tex));
+    const std::string latex = eqnedit::parse_tex_document(utf8_wide(tex)).body;
     if (latex.empty()) return 83;
     std::string error;
     if (!eqnedit::parse_latex(latex, nullptr, &error))
-        return report_cli_error(wide_utf8(error), 97);
+        return report_cli_error(refusal_text(error), 97);
     GoogleSlidesClipboard image = equation_google_slides(latex, g.style);
     if (!image.png) {
         if (image.html) GlobalFree(image.html);
@@ -4824,7 +4910,7 @@ int convert_source(const std::wstring& source, const std::wstring& output) {
                 const auto parent = target.substr(0, slash + 1);
                 if (!GetTempFileNameW(parent.c_str(), L"eqm", 0, temporary))
                     throw std::runtime_error("Cannot create atomic output temporary file");
-                const bool written = write_stream(temporary, math);
+                const bool written = write_in_place(temporary, math);
                 const bool moved = written && MoveFileExW(temporary, target.c_str(),
                     MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
                 if (!moved) {

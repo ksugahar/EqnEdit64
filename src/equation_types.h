@@ -2,6 +2,7 @@
 #ifndef EQUATION_TYPES_H
 #define EQUATION_TYPES_H
 
+#include <cstdlib>
 #include <string>
 
 namespace eqnedit {
@@ -51,6 +52,21 @@ inline double space_width_em(const char* command) {
     if (c == "~") return 1.0 / 3.0;
     if (c == "\\quad") return 1.0;
     if (c == "\\qquad") return 2.0;
+    /* \hspace{1cm} and \mspace{3mu}, drawn at TeX's 10 pt em.  The width is
+     * held to what a page can show; the file keeps the written length. */
+    if (c.size() > 11 && (c.compare(0, 8, "\\hspace{") == 0 ||
+                          c.compare(0, 8, "\\mspace{") == 0)) {
+        const std::string unit = c.substr(c.size() - 3, 2);
+        const double pt = unit == "em" ? 10.0 : unit == "ex" ? 4.3
+            : unit == "mu" ? 10.0 / 18.0 : unit == "pt" ? 1.0
+            : unit == "bp" ? 72.27 / 72.0 : unit == "mm" ? 72.27 / 25.4
+            : unit == "cm" ? 72.27 / 2.54 : unit == "in" ? 72.27
+            : unit == "pc" ? 12.0 : unit == "dd" ? 1238.0 / 1157.0
+            : unit == "cc" ? 12.0 * 1238.0 / 1157.0
+            : unit == "sp" ? 1.0 / 65536.0 : 0.0;
+        const double em = std::strtod(c.c_str() + 8, nullptr) * pt / 10.0;
+        return em < -3.0 / 18.0 ? -3.0 / 18.0 : em > 20.0 ? 20.0 : em;
+    }
     return 0.0;
 }
 

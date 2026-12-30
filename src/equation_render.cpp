@@ -2751,7 +2751,9 @@ std::string render_svg(const LineNode& root, const SvgStyle& style) {
     Layout L = r.run(root);
 
     const double pad = style.padding;
-    const double width = L.w + 2 * pad;
+    /* The same width as measure_equation: an italic f leans past its advance
+     * and would be cut off at the edge of the picture. */
+    const double width = layout_ink_right(L) + 2 * pad;
     const double height = L.asc + L.desc + 2 * pad;
     const double baseline = pad + L.asc;
 

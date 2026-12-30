@@ -47,3 +47,10 @@ def test_rejected_export_preserves_destination(tmp_path, monkeypatch, payload, s
 def test_export_rejects_empty_tex_before_backend(tmp_path):
     with pytest.raises(ValueError, match="non-empty"):
         api.export_powerpoint_math(" ", tmp_path / "math.pptxmath")
+
+
+def test_unencodable_text_leaves_no_temporary_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(api.tempfile, "tempdir", str(tmp_path))
+    with pytest.raises(UnicodeEncodeError):
+        api._tex_file("x\ud800")
+    assert list(tmp_path.iterdir()) == []

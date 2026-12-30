@@ -53,6 +53,8 @@ public:
     /* Empty after a successful operation.  A rejected edit leaves the model,
      * caret, selection, and Undo/Redo stacks unchanged. */
     const std::string& last_error() const { return lastError_; }
+    /* Commands the last load or paste read past.  Saving loses them. */
+    const std::vector<std::string>& ignored_commands() const { return ignored_; }
 
     /* ---- caret ------------------------------------------------------- */
     /* Path/index as text, e.g. "1.0/0:2" -- child 1 slot 0, then index 2.
@@ -214,6 +216,7 @@ private:
     Snapshot snapshot(const char* action) const;
     std::vector<Snapshot> undo_, redo_;
     std::string lastError_;
+    std::vector<std::string> ignored_;
 
     NodeList* slot_at(const std::vector<CaretStep>& path) const;
     NodeList& here();

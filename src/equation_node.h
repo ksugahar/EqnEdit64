@@ -48,9 +48,6 @@ bool is_operator_sign(const Node& node);
 int list_nesting(NodeList& list);
 int node_nesting(Node& node);
 
-/* Drop every structure that lies more than `levels` below this list. */
-void limit_nesting(NodeList& list, int levels);
-
 /* Deep copies with every field, so Undo/Redo restore the exact tree the user
  * was editing.  Restoring from emitted TeX reparsed some spellings into a
  * different tree and moved the caret.  A new node field must be copied in

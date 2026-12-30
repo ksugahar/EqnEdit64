@@ -93,11 +93,14 @@ def _tex_file(tex: str) -> Path:
     handle = tempfile.NamedTemporaryFile(
         mode="w", suffix=".tex", encoding="utf-8", newline="\n", delete=False
     )
+    path = Path(handle.name)
     try:
-        handle.write(tex)
-        return Path(handle.name)
-    finally:
-        handle.close()
+        with handle:
+            handle.write(tex)
+    except BaseException:
+        path.unlink(missing_ok=True)
+        raise
+    return path
 
 
 def copy_equation(tex: str, target: str = "office", timeout_s: float = 15.0) -> None:

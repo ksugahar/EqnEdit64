@@ -209,6 +209,15 @@ assert.match(editor.braceProblem("x}"), /^2 文字目の \} /);
 assert.equal(editor.braceProblem("\\left\\{ x \\right\\}"), null);
 assert.equal(editor.braceProblem("\\begin{aligned} a &= b \\end{aligned}"), null);
 assert.equal(editor.braceProblem("\\{ \\} \\{"), null);
+/* A brace in a comment is not a group; an escaped percent starts none. */
+assert.equal(editor.braceProblem("x % note {\n+y"), null);
+assert.equal(editor.braceProblem("x % } end"), null);
+assert.match(editor.braceProblem("50\\% {x"), /が 1 個/);
+assert.match(editor.braceProblem("% {\n{x"), /が 1 個/);
+/* Without a clipboard API the copy buttons report, they do not throw. */
+editor.copyText("x").then(
+  () => { throw new Error("copyText succeeded without a clipboard"); },
+  (error) => assert.match(error.message, /clipboard API missing/));
 
 console.log("PASS: Web style selection wrapping and caret placement");
 console.log("PASS: Web hole traversal, native source layout, structural Enter");

@@ -69,6 +69,6 @@ Clipboard HTML explicitly declares English for mathematical/control runs and
 Japanese for runs containing Japanese kana, CJK ideographs or full-width text.
 This prevents inherited unrelated proofing languages without changing Office settings.
 
-Native array column specifications (`\begin{array}{...}`) are unsupported;
-use the supported `cases` or `matrix` environments. A single stretchable
+The editor opens `\begin{array}{...}` as a matrix without its column
+placing. Strict export refuses it; use `cases` or `matrix` there. A single stretchable
 delimiter encloses only one balanced group; adjacent groups remain separate.

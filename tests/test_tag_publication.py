@@ -117,7 +117,7 @@ def publication_sequence_contract(data):
         lambda s: "--report postapproval-qualification.json" in s.get("run", ""),
         lambda s: s.get("uses", "").startswith("actions/download-artifact@") and s.get("with", {}).get("name") == "eqnedit64-ci-release-context",
         lambda s: "--context eqnedit64-ci-release-context/context.json" in s.get("run", ""),
-        lambda s: "verify_draft_assets.py" in s.get("run", ""),
+        lambda s: s.get("id") == "draft" and "verify_draft_assets.py" in s.get("run", ""),
         lambda s: "--verify-report" in s.get("run", ""),
         lambda s: s.get("uses", "").startswith("pypa/gh-action-pypi-publish@"),
         lambda s: 'gh api --method PATCH' in s.get("run", ""),
@@ -131,6 +131,9 @@ def publication_sequence_contract(data):
         strict(steps[i])
         positions.append(i)
     assert positions == sorted(positions), "Publication checks must precede upload in approval order"
+    final = steps[positions[-1]]["run"]
+    assert -1 < final.find("verify_draft_assets.py") < final.find('grep -qx "release_id=$DRAFT_RELEASE_ID"') < final.find("gh api --method PATCH"), "Draft assets must be compared again right before publication"
+    assert final.startswith("set -euo pipefail"), "A failed comparison must stop the publication"
     context = steps[positions[1]]["with"]
     assert context["run-id"] == "${{ inputs.ci_run_id }}", "Recheck must download the qualified CI context"
     assert steps[positions[5]]["with"].get("skip-existing") == "false", "Existing releases must fail closed"
@@ -147,7 +150,7 @@ def test_publication_sequence_guards_cannot_be_removed_or_skipped():
     publication_sequence_contract(data)
 
 
-@pytest.mark.parametrize("mutation", ["tag-check", "context-check", "draft-skip", "skip-existing", "continue-error", "ignore-error", "always-job"])
+@pytest.mark.parametrize("mutation", ["tag-check", "context-check", "draft-skip", "skip-existing", "continue-error", "ignore-error", "always-job", "no-recheck"])
 def test_required_publication_guard_mutations_fail(mutation):
     data = yaml.load((ROOT / ".github/workflows/release-eqnedit64-pypi.yml").read_text("utf-8"), Loader=yaml.BaseLoader)
     steps = data["jobs"]["publish"]["steps"]
@@ -164,6 +167,9 @@ def test_required_publication_guard_mutations_fail(mutation):
     elif mutation == "ignore-error":
         check = next(s for s in steps if "--report postapproval-qualification.json" in s.get("run", ""))
         check["run"] += " || true"
+    elif mutation == "no-recheck":
+        publish = next(s for s in steps if "gh api --method PATCH" in s.get("run", ""))
+        publish["run"] = publish["run"].replace("verify_draft_assets.py", "true")
     elif mutation == "always-job":
         data["jobs"]["publish"]["if"] = "always()"
     else:

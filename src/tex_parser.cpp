@@ -16,6 +16,7 @@
 #include "tex_parser.h"
 #include "math_symbols.h"
 #include "named_colors.h"
+#include "tex_scan.h"
 
 #include <algorithm>
 #include <cstring>
@@ -100,6 +101,7 @@ public:
 
     bool depth_exceeded() const { return depthExceeded_; }
     const std::string& error() const { return error_; }
+    const std::vector<std::string>& ignored() const { return ignored_; }
 
 private:
     /* Stop conditions for a sequence.  A matrix cell also ends at & and \\;
@@ -116,24 +118,33 @@ private:
     std::string error_;
     int literalSpaceDepth_ = 0; /* inside text-like braced arguments */
 
+    int argumentDepth_ = 0;  /* unbraced arguments inside each other */
+    std::vector<std::string> ignored_;
+
     /* Parse, layout, and emit are all recursive over the tree, so a deeply
      * nested paste -- \sqrt{\sqrt{...}} thousands deep -- overflowed the
      * stack and took the process down (measured: fine to ~1200, crash by
-     * ~1400).  A finite nesting cap prevents recursive stack exhaustion,
-     * rather than allowing an uncontrolled process failure; the cap is
-     * set well above any real equation and well below the crash.  Content
-     * past the cap is dropped, not built. */
-    /* Consume the body of the current group without building it, so the
-     * parser still terminates and brace nesting stays balanced. */
-    void skip_group_body(Ctx ctx) {
-        int brace = 0;
-        while (!eof()) {
-            char c = peek();
-            if (brace == 0 && at_stop(ctx)) return;
-            if (c == '{') { ++brace; ++p_; }
-            else if (c == '}') { if (brace == 0) return; --brace; ++p_; }
-            else ++p_;
-        }
+     * ~1400).  The nesting cap is set well above any real equation and well
+     * below the crash.  An equation beyond it is refused as a whole, so
+     * reading stops here. */
+    void refuse_depth() {
+        depthExceeded_ = true;
+        p_ = s_.size();
+    }
+
+    /* A command that is read past without being kept.  The editor tells the
+     * user, because saving the document would lose it. */
+    NodePtr ignore_command(const std::string& cmd) {
+        if (std::find(ignored_.begin(), ignored_.end(), cmd) == ignored_.end())
+            ignored_.push_back(cmd);
+        return nullptr;
+    }
+
+    /* Shown by a structure that is close but not the same.  Strict export
+     * refuses it instead. */
+    bool refuse_approximation(const std::string& cmd) {
+        if (rejectUnsupported_) error_ = "Unsupported TeX command: " + cmd;
+        return rejectUnsupported_;
     }
 
     /* ---- lexer ---------------------------------------------------------- */
@@ -178,7 +189,7 @@ private:
             cp = (cp << 6) | (next & 0x3F);
         }
         p_ += count;
-        if (cp < minimum || cp > 0x10FFFF ||
+        if (cp < minimum || cp > 0x10FFFF || is_forbidden_control(cp) ||
             (cp >= 0xD800 && cp <= 0xDFFF))
             return 0xFFFD;
         return cp;
@@ -251,21 +262,66 @@ private:
         /* \right closes the fence that opened this sequence. */
         if (peek() == '\\') {
             std::string cmd = peek_command();
-            if (cmd == "\\right" || cmd == "\\end") return true;
+            if (cmd == "\\right" || cmd == "\\end" || is_infix(cmd)) return true;
         }
         return false;
     }
 
+    /* a \over b: the whole group before the command is the numerator. */
+    static bool is_infix(const std::string& cmd) {
+        return cmd == "\\over" || cmd == "\\choose" || cmd == "\\atop";
+    }
+
     /* ---- sequences ------------------------------------------------------ */
 
-    /* `out` holds what was already read of this sequence, if anything. */
-    NodeList parse_seq(Ctx ctx, NodeList out = {}) {
+    NodeList parse_seq(Ctx ctx) {
+        NodeList out = parse_run(ctx);
+        for (std::string cmd = peek_command(); is_infix(cmd);
+             cmd = peek_command()) {
+            eat_command(cmd.c_str());
+            NodeList below = parse_run(ctx);
+            NodePtr whole;
+            if (cmd == "\\over") {
+                auto f = std::make_unique<FracNode>();
+                f->numer = std::move(out);
+                f->denom = std::move(below);
+                whole = std::move(f);
+            } else {
+                if (refuse_approximation(cmd)) return {};
+                whole = stacked_pair(std::move(out), std::move(below),
+                                     cmd == "\\choose");
+            }
+            out.clear();
+            out.push_back(std::move(whole));
+        }
+        return out;
+    }
+
+    /* Two rows, in parentheses for a binomial coefficient. */
+    static NodePtr stacked_pair(NodeList upper, NodeList lower, bool fenced) {
+        auto m = std::make_unique<MatrixNode>();
+        m->rows = 2;
+        m->cols = 1;
+        for (NodeList* part : {&upper, &lower}) {
+            auto line = std::make_unique<LineNode>();
+            line->children = std::move(*part);
+            m->elements.push_back(std::move(line));
+        }
+        if (!fenced) return m;
+        auto f = std::make_unique<FenceNode>();
+        f->selector = tmPAREN;
+        f->content.push_back(std::move(m));
+        return f;
+    }
+
+    /* The atoms up to the end of the sequence or an infix command.  `out`
+     * holds what was already read of this sequence, if anything. */
+    NodeList parse_run(Ctx ctx, NodeList out = {}) {
         if (depth_ >= kMaxParserRecursion && !at_stop(ctx)) {
             /* The empty slot inside the deepest accepted template still
              * enters parse_seq once.  It consumes no structural level, so it
              * is valid; only actual content beyond the cap is rejected. */
-            depthExceeded_ = true;
-            skip_group_body(ctx);
+            refuse_depth();
             return out;
         }
         ++depth_;
@@ -275,7 +331,7 @@ private:
                 skip_space();
                 read_command();
                 auto color = parse_color();
-                color->children = parse_seq(ctx);
+                color->children = parse_run(ctx);
                 out.push_back(std::move(color));
                 break;
             }
@@ -298,7 +354,7 @@ private:
                     out.push_back(std::move(a));
                     continue;
                 }
-                *body = parse_seq(ctx, std::move(start));
+                *body = parse_run(ctx, std::move(start));
                 out.push_back(std::move(a));
                 break;
             }
@@ -323,8 +379,15 @@ private:
             else if (rejectUnsupported_) error_ = "Unclosed TeX group";
             return l;
         }
+        /* \sqrt\sqrt\sqrt x nests without any brace. */
+        if (argumentDepth_ > kMaxNestingDepth) {
+            refuse_depth();
+            return {};
+        }
+        ++argumentDepth_;
         NodeList l;
         if (NodePtr a = parse_atom()) l.push_back(std::move(a));
+        --argumentDepth_;
         return l;
     }
 
@@ -799,6 +862,8 @@ private:
 
         if (cmd == "\\frac" || cmd == "\\dfrac" || cmd == "\\tfrac" ||
             cmd == "\\cfrac") {
+            /* \cfrac[l]: the side the numerator is set on, not its content. */
+            if (cmd == "\\cfrac") skip_letters_option();
             auto f = std::make_unique<FracNode>();
             f->numer = parse_arg();
             f->denom = parse_arg();
@@ -811,6 +876,55 @@ private:
             s->content = parse_arg();
             return s;
         }
+        if (cmd == "\\binom" || cmd == "\\dbinom" || cmd == "\\tbinom") {
+            if (refuse_approximation(cmd)) return nullptr;
+            NodeList upper = parse_arg();
+            NodeList lower = parse_arg();
+            return stacked_pair(std::move(upper), std::move(lower), true);
+        }
+        if (cmd == "\\substack") {
+            if (refuse_approximation(cmd)) return nullptr;
+            return parse_substack();
+        }
+        if (cmd == "\\hspace" || cmd == "\\mspace" || cmd == "\\kern" ||
+            cmd == "\\mkern" || cmd == "\\hskip" || cmd == "\\mskip")
+            return parse_space(cmd);
+        if (const char* arrow = labelled_arrow(cmd)) {
+            if (refuse_approximation(cmd)) return nullptr;
+            NodeList below;
+            const bool labelled = parse_optional(below);
+            NodeList above = parse_arg();
+            NodePtr node = make_symbol(arrow);
+            if (!above.empty()) node = set_over(std::move(node), std::move(above), false);
+            if (labelled) node = set_over(std::move(node), std::move(below), true);
+            return node;
+        }
+        if (cmd == "\\bmod") return function_word("mod");
+        if (cmd == "\\pmod") {
+            auto f = std::make_unique<FenceNode>();
+            f->selector = tmPAREN;
+            f->content.push_back(function_word("mod"));
+            auto space = make_char(TF_SPACE, 0);
+            space->latex = "\\,";
+            f->content.push_back(std::move(space));
+            for (auto& n : parse_arg()) f->content.push_back(std::move(n));
+            return f;
+        }
+        /* What these hold is invisible or a name, never part of the drawing. */
+        if (cmd == "\\phantom" || cmd == "\\hphantom" || cmd == "\\vphantom" ||
+            cmd == "\\vspace" || cmd == "\\ref" || cmd == "\\eqref" ||
+            cmd == "\\cite") {
+            if (refuse_approximation(cmd)) return nullptr;
+            skip_star();
+            (void)parse_arg();
+            return ignore_command(cmd);
+        }
+        /* These only class or place their argument; it is drawn unchanged. */
+        if (cmd == "\\mathop" || cmd == "\\mathbin" || cmd == "\\mathrel" ||
+            cmd == "\\ensuremath") {
+            (void)refuse_approximation(cmd);
+            return nullptr;
+        }
         if (cmd == "\\begin") return parse_environment();
 
         /* Document metadata controls do not draw mathematical content.  A
@@ -820,7 +934,7 @@ private:
             skip_space();
             if (cmd == "\\tag" && peek() == '*') ++p_;
             (void)parse_arg();
-            return nullptr;
+            return ignore_command(cmd);
         }
         if (cmd == "\\nonumber" || cmd == "\\notag") return nullptr;
 
@@ -886,7 +1000,7 @@ private:
             e->content = parse_arg();
             return e;
         }
-        if (cmd == "\\overset" || cmd == "\\underset") {
+        if (cmd == "\\overset" || cmd == "\\underset" || cmd == "\\stackrel") {
             auto o = std::make_unique<OversetNode>();
             o->under = (cmd == "\\underset");
             o->over = parse_arg();
@@ -904,14 +1018,18 @@ private:
             return o;
         }
 
-        if (cmd == "\\text" || cmd == "\\textrm")
+        if (cmd == "\\text" || cmd == "\\textrm" || cmd == "\\mbox" ||
+            cmd == "\\hbox" || cmd == "\\textnormal")
             return styled_group(TF_TEXT);
         if (cmd == "\\mathrm")
             return styled_group(TF_ROMAN);
         if (cmd == "\\textbackslash") return make_char(TF_TEXT, '\\', '\\');
         if (cmd == "\\textasciicircum") return make_char(TF_TEXT, '^', '^');
         if (cmd == "\\textasciitilde") return make_char(TF_TEXT, '~', '~');
-        if (cmd == "\\operatorname") return styled_group(TF_FUNCTION);
+        if (cmd == "\\operatorname") {
+            skip_star();
+            return styled_group(TF_FUNCTION);
+        }
         if (cmd == "\\mathord")
             if (NodePtr sign = operator_sign()) return sign;
         if (cmd == "\\mathbf")
@@ -986,13 +1104,8 @@ private:
         }
 
         /* \sin, \log, ... -- upright, no braces. */
-        if (cmd.size() > 1 && is_function_name(cmd.substr(1))) {
-            auto line = std::make_unique<LineNode>();
-            for (size_t i = 1; i < cmd.size(); ++i)
-                line->children.push_back(
-                    make_char(TF_FUNCTION, uint32_t(uint8_t(cmd[i])), cmd[i]));
-            return line;
-        }
+        if (cmd.size() > 1 && is_function_name(cmd.substr(1)))
+            return function_word(cmd.substr(1));
 
         /* Escaped literals: \{ \} \% \& \$ \# \_ */
         if (cmd.size() == 2 && !is_letter(cmd[1])) {
@@ -1005,7 +1118,167 @@ private:
          * letters silently invents mathematical content (`\\foo{x}` became
          * "foox").  Ignore the unsupported operator itself; any following
          * braced argument remains in the input stream and is still editable. */
+        return ignore_command(cmd);
+    }
+
+    static NodePtr function_word(const std::string& name) {
+        auto line = std::make_unique<LineNode>();
+        for (const char c : name)
+            line->children.push_back(
+                make_char(TF_FUNCTION, uint32_t(uint8_t(c)), c));
+        return line;
+    }
+
+    static NodePtr make_symbol(const char* cmd) {
+        const uint32_t code = uint32_t(latex_symbol_codepoint(cmd));
+        auto ch = make_char(typeface_for_code(code), code);
+        ch->latex = cmd;
+        return ch;
+    }
+
+    static NodePtr set_over(NodePtr base, NodeList label, bool under) {
+        auto o = std::make_unique<OversetNode>();
+        o->under = under;
+        o->over = std::move(label);
+        o->base.push_back(std::move(base));
+        return o;
+    }
+
+    /* The plain arrow of an extensible one, whose label goes above or below. */
+    static const char* labelled_arrow(const std::string& cmd) {
+        if (cmd == "\\xrightarrow") return "\\rightarrow";
+        if (cmd == "\\xleftarrow") return "\\leftarrow";
+        if (cmd == "\\xleftrightarrow") return "\\leftrightarrow";
+        if (cmd == "\\xRightarrow") return "\\Rightarrow";
+        if (cmd == "\\xLeftarrow") return "\\Leftarrow";
+        if (cmd == "\\xLeftrightarrow") return "\\Leftrightarrow";
+        if (cmd == "\\xmapsto") return "\\mapsto";
         return nullptr;
+    }
+
+    void skip_star() {
+        skip_space();
+        if (peek() == '*') ++p_;
+    }
+
+    /* A position option such as [t] or [l], which is no content. */
+    void skip_letters_option() {
+        const size_t save = p_;
+        skip_space();
+        if (peek() == '[') {
+            ++p_;
+            size_t letters = 0;
+            while (std::strchr("lcrtb", peek()) && peek()) { ++p_; ++letters; }
+            if (letters && peek() == ']') { ++p_; return; }
+        }
+        p_ = save;
+    }
+
+    /* A braced argument that is a setting, e.g. the columns of an array. */
+    void skip_braced_setting() {
+        skip_space();
+        if (peek() != '{') return;
+        int depth = 0;
+        while (!eof()) {
+            const size_t at = p_;
+            p_ = std::min(tex_next(s_, p_), s_.size());
+            if (s_[at] == '{') ++depth;
+            if (s_[at] == '}' && --depth == 0) return;
+        }
+    }
+
+    /* A TeX length: -1.5em, 3 pt, 18mu, 0.5\baselineskip.  Empty, with
+     * nothing consumed, when the text is no length. */
+    std::string read_length() {
+        const size_t save = p_;
+        std::string out;
+        skip_space();
+        if (peek() == '-' || peek() == '+') {
+            if (peek() == '-') out += '-';
+            ++p_;
+            skip_space();
+        }
+        bool digits = false;
+        while (is_digit(peek()) || peek() == '.' || peek() == ',') {
+            digits |= is_digit(peek());
+            out += peek() == ',' ? '.' : peek();
+            ++p_;
+        }
+        skip_space();
+        if (peek() == '\\' && is_letter(peek(1))) return out + read_command();
+        static const char* kUnits[] = {"em", "ex", "mu", "pt", "bp", "mm",
+                                       "cm", "in", "pc", "dd", "cc", "sp"};
+        if (digits)
+            for (const char* unit : kUnits)
+                if (s_.compare(p_, 2, unit) == 0) {
+                    p_ += 2;
+                    return out + unit;
+                }
+        p_ = save;
+        return {};
+    }
+
+    /* \hspace{1cm}, \mspace{3mu}, \kern 2pt: one space of that width. */
+    NodePtr parse_space(const std::string& cmd) {
+        const bool braced = cmd == "\\hspace" || cmd == "\\mspace";
+        if (cmd == "\\hspace") skip_star();
+        const size_t start = p_;
+        if (braced) {
+            skip_space();
+            if (peek() == '{') ++p_;
+        }
+        const std::string length = read_length();
+        if (braced && !length.empty()) {
+            skip_space();
+            if (peek() == '}') ++p_;
+        }
+        if (length.empty() || length.find('\\') != std::string::npos) {
+            /* A width that depends on the page has no meaning here. */
+            if (refuse_approximation(cmd)) return nullptr;
+            if (length.empty()) { p_ = start; if (braced) skip_braced_setting(); }
+            return ignore_command(cmd);
+        }
+        auto space = make_char(TF_SPACE, 0);
+        space->latex = (length.compare(length.size() - 2, 2, "mu") == 0
+                            ? "\\mspace{" : "\\hspace{") + length + "}";
+        return space;
+    }
+
+    /* \\ with its optional star and extra row distance, \\*[3pt].  Only a
+     * length on the same line is one: \\ [x] starts a row with a bracket. */
+    void eat_row_break() {
+        p_ += 2;
+        if (peek() == '*') ++p_;
+        const size_t save = p_;
+        while (peek() == ' ' || peek() == '\t') ++p_;
+        if (peek() == '[') {
+            ++p_;
+            if (!read_length().empty()) {
+                skip_space();
+                if (peek() == ']') { ++p_; return; }
+            }
+        }
+        p_ = save;
+    }
+
+    NodePtr parse_substack() {
+        skip_space();
+        if (peek() != '{') return nullptr;
+        ++p_;
+        auto m = std::make_unique<MatrixNode>();
+        m->cols = 1;
+        for (;;) {
+            auto line = std::make_unique<LineNode>();
+            line->children = parse_seq(kCell);
+            m->elements.push_back(std::move(line));
+            ++m->rows;
+            skip_space();
+            if (peek() == '\\' && peek(1) == '\\') { eat_row_break(); continue; }
+            if (peek() == '}') { ++p_; break; }
+            if (eof() || peek_command() == "\\end") break;
+            if (peek() == '\\') read_command(); else ++p_;
+        }
+        return m;
     }
 
     /* A braced group whose characters all take one typeface. */
@@ -1280,7 +1553,35 @@ private:
     }
 
     NodePtr parse_environment() {
-        std::string env = read_env_name();
+        const std::string written = read_env_name();
+        /* Star forms and the names below differ in numbering, size or column
+         * placing, none of which the tree records. */
+        std::string env = written;
+        if (!env.empty() && env.back() == '*') env.pop_back();
+        if (env == "array" || env == "subarray") {
+            if (rejectUnsupported_)
+                error_ = "Unsupported TeX environment: " + written;
+            skip_letters_option();
+            skip_braced_setting();
+            env = "matrix";
+        } else if (env == "alignat" || env == "alignedat" ||
+                   env == "xalignat") {
+            skip_letters_option();
+            skip_braced_setting();
+            env = "aligned";
+        } else if (env == "aligned" || env == "gathered" || env == "split" ||
+                   (env.size() >= 6 && written.back() == '*' &&
+                    env.compare(env.size() - 6, 6, "matrix") == 0)) {
+            skip_letters_option();
+        } else if (env == "flalign") {
+            env = "aligned";
+        } else if (env == "smallmatrix") {
+            env = "matrix";
+        } else if (env == "dcases") {
+            env = "cases";
+        } else if (env == "drcases") {
+            env = "rcases";
+        }
 
         int fence = -1;
         if (env == "pmatrix") fence = tmPAREN;
@@ -1292,15 +1593,14 @@ private:
         /* cases is a left brace around a table, and its second column is the
          * condition.  Flattening the row into one line silently merged
          * "x" and "x > 0", so it goes through the matrix path. */
-        const bool is_cases = (env == "cases");
+        const bool is_cases = (env == "cases" || env == "rcases");
         if (is_cases) fence = tmBRACE;
 
         const bool is_equation =
-            (env == "equation" || env == "equation*" ||
-             env == "displaymath");
+            (env == "equation" || env == "displaymath" || env == "math");
         const bool is_aligned =
-            (env == "aligned" || env == "align" || env == "align*" ||
-             env == "split" || env == "eqnarray" || env == "eqnarray*");
+            (env == "aligned" || env == "align" || env == "split" ||
+             env == "eqnarray");
         const bool is_matrix =
             (env == "matrix" || fence >= 0 || is_aligned || is_cases);
         std::vector<std::vector<NodeList>> rows;
@@ -1336,7 +1636,11 @@ private:
                 cellExpectedAfterAmpersand = true;
                 continue;
             }
-            if (peek() == '\\' && peek(1) == '\\') { p_ += 2; rows.emplace_back(); continue; }
+            if (peek() == '\\' && peek(1) == '\\') {
+                eat_row_break();
+                rows.emplace_back();
+                continue;
+            }
             if (peek_command() == "\\end") {
                 eat_command("\\end");
                 if (read_env_name() != env && rejectUnsupported_)
@@ -1379,14 +1683,17 @@ private:
             if (fence < 0) return m;
             auto f = std::make_unique<FenceNode>();
             f->selector = fence;
-            /* cases opens a brace and never closes it. */
-            if (is_cases) f->variation = 1;
+            /* cases opens a brace and never closes it; rcases the reverse. */
+            if (is_cases) f->variation = env == "rcases" ? 2 : 1;
             f->content.push_back(std::move(m));
             return f;
         }
 
-        if (rejectUnsupported_ && env != "gather" && env != "gather*")
-            error_ = "Unsupported TeX environment: " + env;
+        if (env != "gather" && env != "gathered" && env != "multline") {
+            if (rejectUnsupported_)
+                error_ = "Unsupported TeX environment: " + written;
+            ignore_command("\\begin{" + written + "}");
+        }
         /* gather/gather* and unknown environments -- one stacked line per
          * row.  Unknown wrappers are discarded rather than printed. */
         auto pile = std::make_unique<PileNode>();
@@ -1403,11 +1710,7 @@ private:
 
 /* Strip $...$, $$...$$, \(..\), \[..\] wrappers. */
 std::string strip_delimiters(const std::string& in) {
-    std::string s = in;
-    size_t a = s.find_first_not_of(" \t\r\n");
-    size_t b = s.find_last_not_of(" \t\r\n");
-    if (a == std::string::npos) return std::string();
-    s = s.substr(a, b - a + 1);
+    std::string s = trim_tex(in);
 
     auto strip = [&s](const char* open, const char* close) {
         size_t no = strlen(open), nc = strlen(close);
@@ -1444,6 +1747,10 @@ bool has_top_level_row_break(const std::string& source) {
             i = close + 1;
             continue;
         }
+        if (source[i] == '%') {
+            i = tex_comment_end(source, i);
+            continue;
+        }
         if (source[i] == '{') {
             ++braces;
             ++i;
@@ -1473,16 +1780,37 @@ bool has_top_level_row_break(const std::string& source) {
     return false;
 }
 
+/* Drop the control characters of a damaged paste.  One that ended a command
+ * or stood after a backslash leaves a space, so the letters after it do not
+ * become part of a command. */
+std::string without_controls(const std::string& in) {
+    std::string out;
+    out.reserve(in.size());
+    for (size_t i = 0; i < in.size(); ++i) {
+        if (!is_forbidden_control(static_cast<unsigned char>(in[i]))) {
+            out += in[i];
+            continue;
+        }
+        size_t word = out.size();
+        while (word > 0 && is_letter(out[word - 1])) --word;
+        size_t slashes = 0;
+        while (slashes < word && out[word - 1 - slashes] == '\\') ++slashes;
+        if (slashes % 2) out += ' ';
+    }
+    return out;
+}
+
 }  // namespace
 
 std::unique_ptr<LineNode> parse_latex(const std::string& latex,
                                       bool* depthExceeded, std::string* error,
-                                      bool rejectUnsupported) {
-    std::string source = strip_delimiters(latex);
+                                      bool rejectUnsupported,
+                                      std::vector<std::string>* ignored) {
+    if (ignored) ignored->clear();
+    std::string source = strip_delimiters(without_controls(latex));
     if (rejectUnsupported) {
         int braces = 0;
-        for (size_t i = 0; i < source.size(); ++i) {
-            if (source[i] == '\\' && i + 1 < source.size()) { ++i; continue; }
+        for (size_t i = 0; i < source.size(); i = tex_next(source, i)) {
             if (source[i] == '{') ++braces;
             if (source[i] == '}' && --braces < 0) break;
         }
@@ -1496,14 +1824,15 @@ std::unique_ptr<LineNode> parse_latex(const std::string& latex,
         source = "\\begin{aligned}" + source + "\\end{aligned}";
     TexParser p(std::move(source), rejectUnsupported);
     std::unique_ptr<LineNode> root = p.parse();
-    bool exceeded = p.depth_exceeded();
-    if (list_nesting(root->children) > kMaxNestingDepth) {
-        /* Callers that draw or convert without asking still get a tree no
-         * deeper than the editor could have built. */
-        exceeded = true;
-        limit_nesting(root->children, kMaxNestingDepth);
-    }
+    const bool exceeded = p.depth_exceeded() ||
+                          list_nesting(root->children) > kMaxNestingDepth;
     if (depthExceeded) *depthExceeded = exceeded;
+    if (ignored) *ignored = p.ignored();
+    if (exceeded) {
+        /* Part of an equation is not the equation; nobody gets it. */
+        if (error) *error = "maximum-nesting-depth";
+        return nullptr;
+    }
     if (error) *error = p.error();
     if (!p.error().empty()) return nullptr;
     return root;
