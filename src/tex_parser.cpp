@@ -1212,11 +1212,11 @@ private:
         p_ = save;
     }
 
-    /* The setting of an environment: {cc}, or one of `bare` without braces,
-     * as in \begin{array}c. */
-    void skip_environment_setting(const char* bare) {
+    /* The setting of an environment: {cc}, or one letter or digit without
+     * braces, as in \begin{array}c. */
+    void skip_environment_setting() {
         skip_space();
-        if (!eof() && std::strchr(bare, peek())) ++p_;
+        if (is_letter(peek()) || is_digit(peek())) ++p_;
         else skip_braced_setting();
     }
 
@@ -1238,7 +1238,8 @@ private:
      * \\[\alpha], is part of the equation. */
     static bool is_length_register(const std::string& cmd) {
         static const char* kNames[] = {"\\jot", "\\hsize", "\\vsize",
-                                       "\\unitlength", "\\mathsurround"};
+                                       "\\unitlength", "\\mathsurround",
+                                       "\\nulldelimiterspace"};
         for (const char* name : kNames)
             if (cmd == name) return true;
         static const char* kEndings[] = {"skip", "sep", "width", "height",
@@ -1266,11 +1267,13 @@ private:
         const size_t save = p_;
         std::string out;
         skip_space();
-        if (peek() == '-' || peek() == '+') {
-            if (peek() == '-') out += '-';
+        bool negative = false;
+        while (peek() == '-' || peek() == '+') {
+            if (peek() == '-') negative = !negative;
             ++p_;
             skip_space();
         }
+        if (negative) out += '-';
         bool digits = false;
         while (is_digit(peek()) || peek() == '.' || peek() == ',') {
             digits |= is_digit(peek());
@@ -1344,6 +1347,17 @@ private:
                 skip_space();
                 if (peek() == ']') { ++p_; return; }
             }
+            /* A distance TeX works out: \fill, \dimexpr 1pt+2pt\relax. */
+            while (is_digit(peek()) || peek() == '.' || peek() == '-' ||
+                   peek() == '+' || peek() == ' ') ++p_;
+            const std::string cmd = peek_command();
+            for (const char* name : {"\\fill", "\\stretch", "\\dimexpr",
+                                     "\\glueexpr", "\\dimen", "\\skip"})
+                if (cmd == name) {
+                    p_ = save;
+                    skip_bracket_option();
+                    return;
+                }
         }
         p_ = save;
     }
@@ -1649,12 +1663,12 @@ private:
             if (rejectUnsupported_)
                 error_ = "Unsupported TeX environment: " + written;
             skip_position_option("tcb", true);
-            skip_environment_setting("lcr");
+            skip_environment_setting();
             env = "matrix";
         } else if (env == "alignat" || env == "alignedat" ||
                    env == "xalignat") {
             skip_position_option("tcb", true);
-            skip_environment_setting("123456789");
+            skip_environment_setting();
             env = "aligned";
         } else if (env == "aligned" || env == "gathered") {
             skip_position_option("tcb");
